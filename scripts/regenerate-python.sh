@@ -6,7 +6,25 @@ source_root="$root/tmp/teams.py-2.2.1/packages/apps/src/microsoft_teams"
 api_source_root="$root/../kmpy-msteams-api/tmp/teams.py-2.2.1/packages/api/src/microsoft_teams"
 output_root="$root/src/common/commonMain/kotlin"
 provenance_prefix="upstream-python: teams.py v2.2.1 packages/apps/src/microsoft_teams/"
-modules=()
+modules=(
+    apps/contexts/client_context.py
+    apps/diagnostics/_constants.py
+    apps/diagnostics/_telemetry.py
+    apps/events/base.py
+    apps/files/errors.py
+    apps/files/types.py
+    apps/http/adapter.py
+    apps/oauth_connection.py
+    apps/plugins/plugin_activity_event.py
+    apps/plugins/plugin_activity_response_event.py
+    apps/plugins/plugin_activity_sent_event.py
+    apps/plugins/plugin_base.py
+    apps/plugins/plugin_error_event.py
+    apps/plugins/plugin_start_event.py
+    apps/plugins/streamer.py
+    apps/state/options.py
+    apps/utils/thread.py
+)
 module=
 check=false
 while (($#)); do

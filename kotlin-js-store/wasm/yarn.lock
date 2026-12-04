@@ -36,7 +36,7 @@
     "@jridgewell/resolve-uri" "^3.1.0"
     "@jridgewell/sourcemap-codec" "^1.4.14"
 
-"@js-joda/core@6.3.2":
+"@js-joda/core@3.2.0", "@js-joda/core@6.3.2":
   version "6.3.2"
   resolved "https://registry.yarnpkg.com/@js-joda/core/-/core-6.3.2.tgz#0f8e267123c0a7edb460aa920d805367006c2480"
   integrity sha512-BVsYu84Gut8YTNR1v5/PnifmqXv4SVcfA/hVIM/mXADZfIocip/DfNppBtv+4am5hGH1XuH6FSoU8OHkBvZMeA==
