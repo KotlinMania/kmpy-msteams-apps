@@ -4,14 +4,19 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cli=${PYTHON_KOTLIN_ANTLR:-"$root/../python-kotlin-antlr/build/local-python-proof/python-kotlin-antlr.kexe"}
 source_root="$root/tmp/teams.py-2.2.1/packages/apps/src/microsoft_teams"
 api_source_root="$root/../kmpy-msteams-api/tmp/teams.py-2.2.1/packages/api/src/microsoft_teams"
+common_source_root="$root/../kmpy-msteams-common/tmp/teams.py-2.2.1/packages/common/src/microsoft_teams"
+cards_source_root="$root/../kmpy-msteams-cards/tmp/teams.py-2.2.1/packages/cards/src/microsoft_teams"
 output_root="$root/src/common/commonMain/kotlin"
 provenance_prefix="upstream-python: teams.py v2.2.1 packages/apps/src/microsoft_teams/"
 modules=(
     apps/contexts/client_context.py
     apps/diagnostics/_constants.py
+    apps/diagnostics/_helpers.py
     apps/diagnostics/_telemetry.py
     apps/events/base.py
     apps/files/errors.py
+    apps/files/graph_share.py
+    apps/files/inline_image.py
     apps/files/types.py
     apps/http/adapter.py
     apps/oauth_connection.py
@@ -22,7 +27,16 @@ modules=(
     apps/plugins/plugin_error_event.py
     apps/plugins/plugin_start_event.py
     apps/plugins/streamer.py
+    apps/routing/activity_route_configs.py
+    apps/socket_mode/envelope.py
+    apps/socket_mode/signalr.py
+    apps/socket_mode/types.py
+    apps/state/container.py
+    apps/state/loader.py
     apps/state/options.py
+    apps/state/turn_state.py
+    apps/utils/activity_utils.py
+    apps/utils/retry.py
     apps/utils/thread.py
 )
 module=
@@ -65,6 +79,8 @@ done < "$scratch/layout"
     --package-prefix io.github.kotlinmania.msteams \
     --source-root "$source_root" \
     --extra-source-root "$api_source_root" \
+    --extra-source-root "$common_source_root" \
+    --extra-source-root "$cards_source_root" \
     --output-root "$scratch" \
     --provenance-prefix "$provenance_prefix" \
     "${modules[@]}"
