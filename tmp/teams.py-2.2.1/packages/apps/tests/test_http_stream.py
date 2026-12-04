@@ -1,0 +1,1217 @@
+"""
+Copyright (c) Microsoft Corporation. All rights reserved.
+Licensed under the MIT License.
+"""
+# pyright: basic
+
+import asyncio
+import warnings
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from httpx2 import HTTPStatusError, Request, Response
+from microsoft_teams import apps
+from microsoft_teams.api import (
+    Account,
+    ApiClient,
+    CardAction,
+    CardActionType,
+    ChannelData,
+    ConversationAccount,
+    ConversationReference,
+    MessageActivityInput,
+    SensitivityUsageInfo,
+    SentActivity,
+    SuggestedActions,
+    TypingActivityInput,
+)
+from microsoft_teams.api.clients.conversation import ConversationClient
+from microsoft_teams.apps import HttpStream, StreamOptions, StreamReplyChain, plugins
+from microsoft_teams.apps.plugins import (
+    StreamNotAllowedError,
+    StreamTimedOutError,
+    TerminalStreamError,
+)
+from microsoft_teams.apps.plugins.streamer import StreamCancelledError, StreamerProtocol
+from microsoft_teams.common import ExperimentalWarning
+from microsoft_teams.common.http import Client, ClientOptions
+
+
+@pytest.mark.parametrize("args", [(), ("legacy",), ("legacy", 1, None)])
+def test_stream_cancelled_error_compatibility(args):
+    assert apps.StreamCancelledError is plugins.StreamCancelledError is StreamCancelledError
+    assert "StreamCancelledError" in apps.__all__
+    assert "StreamCancelledError" in plugins.__all__
+
+    with pytest.warns(
+        DeprecationWarning,
+        match="StreamCancelledError is deprecated",
+    ) as warnings:
+        error = StreamCancelledError(*args)
+
+    assert warnings[0].filename == __file__
+    assert error.args == args
+    assert str(error) == str(asyncio.CancelledError(*args))
+    assert isinstance(error, asyncio.CancelledError)
+    assert not isinstance(error, Exception)
+    with pytest.raises(asyncio.CancelledError) as caught:
+        raise error
+    assert caught.value is error
+
+
+@pytest.mark.parametrize("stream_type", [HttpStream, StreamerProtocol])
+def test_canceled_remains_a_deprecated_read_only_property(stream_type):
+    descriptor = vars(stream_type)["canceled"]
+    assert isinstance(descriptor, property)
+    assert descriptor.fset is None
+    assert descriptor.fget is not None
+    assert "Teams no longer supports stopping a stream" in vars(descriptor.fget)["__deprecated__"]
+
+
+class TestHttpStream:
+    @pytest.fixture
+    def mock_logger(self):
+        return MagicMock()
+
+    @pytest.fixture
+    def mock_api_client(self):
+        client = MagicMock(spec=ApiClient)
+
+        mock_conversations = MagicMock()
+        client.conversations = mock_conversations
+        client.from_service_url.return_value = client
+
+        client.send_call_count = 0
+        client.sent_activities = []
+
+        async def mock_send(conversation_id, activity):
+            client.send_call_count += 1
+            client.sent_activities.append(activity)
+
+            stream_id = next(
+                (
+                    entity.stream_id
+                    for entity in (activity.entities or [])
+                    if entity.type == "streaminfo" and entity.stream_id
+                ),
+                None,
+            )
+            if stream_id:
+                return SentActivity(id="DO_NOT_USE_PLACEHOLDER_ID", activity_params=activity)
+
+            return SentActivity(id=f"activity-{client.send_call_count}", activity_params=activity)
+
+        client.conversations.create_activity = mock_send
+
+        return client
+
+    @pytest.fixture
+    def conversation_reference(self):
+        return ConversationReference(
+            service_url="https://smba.trafficmanager.net/teams/",
+            bot=Account(id="test-bot", name="Test Bot"),
+            conversation=ConversationAccount(id="test-conversation", conversation_type="personal"),
+            activity_id="test-activity",
+            channel_id="msteams",
+        )
+
+    @pytest.fixture
+    def http_stream(self, mock_api_client, conversation_reference):
+        return HttpStream(mock_api_client, conversation_reference)
+
+    @pytest.mark.asyncio
+    async def test_canceled_compatibility_across_stream_cycles(self, http_stream):
+        def assert_not_canceled():
+            with pytest.warns(DeprecationWarning, match="Teams no longer supports stopping a stream") as warnings:
+                assert http_stream.canceled is False
+            assert warnings[0].filename == __file__
+
+        assert_not_canceled()
+        with pytest.raises(AttributeError):
+            http_stream.canceled = True
+
+        for text in ("first", "second"):
+            http_stream.emit(text)
+            await http_stream._pending
+            assert_not_canceled()
+            assert await http_stream.close() is not None
+            assert_not_canceled()
+
+    @pytest.fixture
+    def patch_loop_call_later(self):
+        """Patch the event loop call_later to store scheduled callbacks."""
+        scheduled = []
+
+        def _patch(loop):
+            def mock_call_later(delay, callback, *args):
+                scheduled.append((callback, args))
+                return MagicMock()  # fake TimerHandle
+
+            return patch.object(loop, "call_later", side_effect=mock_call_later), scheduled
+
+        return _patch
+
+    async def _run_scheduled_flushes(self, scheduled):
+        """Helper to run all scheduled flush callbacks asynchronously."""
+        while scheduled:
+            callback, args = scheduled.pop(0)
+            callback(*args)
+            await asyncio.sleep(0)
+
+    @pytest.mark.asyncio
+    async def test_stream_multiple_emits_with_timer(self, http_stream, patch_loop_call_later):
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+        with patcher:
+            for i in range(12):
+                http_stream.emit(f"Message {i + 1}")
+
+            await asyncio.sleep(0)
+            # First flush drains the entire queue, no second flush needed
+            assert http_stream._client.send_call_count == 1
+            assert len(scheduled) == 0
+
+    @pytest.mark.asyncio
+    async def test_stream_error_handled_gracefully(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        call_count = 0
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+        with patcher:
+
+            async def mock_send_with_timeout(conversation_id, activity):
+                nonlocal call_count
+                call_count += 1
+                if call_count == 1:
+                    raise TimeoutError("Operation timed out")
+                return SentActivity(id=f"success-after-timeout-{call_count}", activity_params=activity)
+
+            mock_api_client.conversations.create_activity = mock_send_with_timeout
+            stream = HttpStream(mock_api_client, conversation_reference)
+
+            stream.emit("Test message with timeout")
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+            assert call_count == 2
+
+            result = await stream.close()
+            assert result is not None
+
+    @pytest.mark.asyncio
+    async def test_stream_all_timeouts_fail_handled_gracefully(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        call_count = 0
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+        with patcher:
+
+            async def mock_send_all_timeout(conversation_id, activity):
+                nonlocal call_count
+                call_count += 1
+                raise TimeoutError("All operations timed out")
+
+            mock_api_client.conversations.create_activity = mock_send_all_timeout
+            stream = HttpStream(mock_api_client, conversation_reference)
+
+            stream.emit("Test message with all timeouts")
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+            assert call_count == 8
+            await stream.close()
+
+    @pytest.mark.asyncio
+    async def test_stream_update_status_sends_typing_activity(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+        with patcher:
+            stream = HttpStream(mock_api_client, conversation_reference)
+            stream.update("Thinking...")
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            assert len(mock_api_client.sent_activities) > 0
+            activity = mock_api_client.sent_activities[0]
+            assert isinstance(activity, TypingActivityInput)
+            assert activity.text == "Thinking..."
+            assert activity.channel_data is not None
+            assert activity.channel_data.stream_type == "informative"
+            assert stream.sequence >= 2
+
+    @pytest.mark.asyncio
+    async def test_stream_sequence_of_update_and_emit(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+        with patcher:
+            stream = HttpStream(mock_api_client, conversation_reference)
+            stream.update("Preparing response...")
+            stream.emit("Final response message")
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            assert len(mock_api_client.sent_activities) >= 2
+            typing_activity = mock_api_client.sent_activities[0]
+            message_activity = mock_api_client.sent_activities[1]
+
+            assert isinstance(typing_activity, TypingActivityInput)
+            assert typing_activity.text == "Preparing response..."
+            assert message_activity.text == "Final response message"
+            assert stream.sequence >= 3
+
+    @pytest.mark.asyncio
+    async def test_stream_concurrent_emits_do_not_flush_simultaneously(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        concurrent_entries = 0
+        max_concurrent_entries = 0
+        lock = asyncio.Lock()
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+
+        async def mock_send(conversation_id, activity):
+            nonlocal concurrent_entries, max_concurrent_entries
+            async with lock:
+                concurrent_entries += 1
+                max_concurrent_entries = max(max_concurrent_entries, concurrent_entries)
+            await asyncio.sleep(0)
+            async with lock:
+                concurrent_entries -= 1
+            return activity
+
+        mock_api_client.conversations.create_activity = mock_send
+
+        with patcher:
+            stream = HttpStream(mock_api_client, conversation_reference)
+
+            async def emit_task():
+                stream.emit("Concurrent message")
+
+            tasks = [asyncio.create_task(emit_task()) for _ in range(10)]
+            await asyncio.gather(*tasks)
+            await self._run_scheduled_flushes(scheduled)
+
+            assert max_concurrent_entries == 1
+
+    @pytest.mark.asyncio
+    async def test_flush_schedules_queued_content_after_500_ms(self, http_stream):
+        create = AsyncMock()
+
+        async def send(conversation_id, activity):
+            if create.await_count == 1:
+                http_stream.emit(" second")
+            return SentActivity(id="stream-1", activity_params=activity)
+
+        create.side_effect = send
+        http_stream._client.conversations.create_activity = create
+        with patch.object(asyncio.get_running_loop(), "call_later") as call_later:
+            http_stream.emit("first")
+            await http_stream._pending
+
+            call_later.assert_called_once()
+            delay, callback = call_later.call_args.args
+            assert delay == 0.5
+            assert http_stream.count == 1
+            assert create.await_count == 1
+
+            await callback()
+            assert http_stream.count == 0
+            assert create.await_count == 2
+            assert create.await_args is not None
+            assert create.await_args.args[1].text == "first second"
+
+        result = await http_stream.close()
+        assert result is not None
+        assert result.activity_params.text == "first second"
+
+    @pytest.mark.asyncio
+    async def test_flush_propagates_task_cancellation(self, http_stream):
+        started = asyncio.Event()
+        blocked = asyncio.Event()
+
+        async def send(conversation_id, activity):
+            started.set()
+            await blocked.wait()
+
+        create = AsyncMock(side_effect=send)
+        http_stream._client.conversations.create_activity = create
+        http_stream.emit("first")
+        pending = http_stream._pending
+        await asyncio.wait_for(started.wait(), timeout=1)
+        pending.cancel()
+
+        with pytest.raises(asyncio.CancelledError):
+            await pending
+
+        create.assert_awaited_once()
+        assert http_stream._pending is None
+        assert not http_stream._lock.locked()
+        assert http_stream._state_changed.is_set()
+        assert not http_stream.timed_out
+
+    @pytest.mark.parametrize(
+        "message, expected",
+        [
+            ("Content stream finished due to exceeded streaming time.", StreamTimedOutError),
+            ("Content stream is not allowed", StreamNotAllowedError),
+            ("Content stream is not allowed on an already completed streamed message", TerminalStreamError),
+            ("Message size too large", TerminalStreamError),
+            ("Request streamed content should contain the previously streamed content", TerminalStreamError),
+            ("Unexpected service failure", TerminalStreamError),
+            ("Content stream was canceled by user.", TerminalStreamError),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_send_maps_403_message_to_error(self, mock_api_client, conversation_reference, message, expected):
+        error = HTTPStatusError(
+            "Forbidden",
+            request=Request("POST", "https://example.com"),
+            response=Response(403, json={"error": {"message": message}}),
+        )
+        mock_api_client.conversations.create_activity = AsyncMock(side_effect=error)
+        stream = HttpStream(mock_api_client, conversation_reference)
+
+        with pytest.raises(expected) as exc_info:
+            await stream._send_with_retry(TypingActivityInput(text="hi"))
+
+        assert type(exc_info.value) is expected
+        assert exc_info.value.__cause__ is error
+        assert stream.timed_out is (expected is StreamTimedOutError)
+        with pytest.warns(DeprecationWarning, match="Teams no longer supports stopping a stream"):
+            assert stream.canceled is False
+        mock_api_client.conversations.create_activity.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_send_403_with_empty_body_raises_stream_error(self, mock_api_client, conversation_reference):
+        """A 403 with an empty/non-JSON body is treated as an unknown stream error instead of crashing."""
+
+        async def mock_send_403(conversation_id, activity):
+            raise HTTPStatusError(
+                "Forbidden",
+                request=Request("POST", "https://example.com"),
+                response=Response(403),
+            )
+
+        mock_api_client.conversations.create_activity = mock_send_403
+        stream = HttpStream(mock_api_client, conversation_reference)
+
+        with pytest.raises(TerminalStreamError):
+            await stream._send(TypingActivityInput(text="hi"))
+
+    @pytest.mark.asyncio
+    async def test_final_send_timeout_updates_original_message_in_place(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        """If the *final* streamed send trips the ten-minute limit, the buffered content updates the
+        original streamed message in place (reuses id -> update path) instead of erroring."""
+        create_calls = 0
+        updates: list[dict] = []
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+        with patcher:
+
+            async def mock_create(conversation_id, activity):
+                nonlocal create_calls
+                create_calls += 1
+                if create_calls == 2:
+                    # The final streamed send (carries streamInfo) is the first to time out.
+                    raise HTTPStatusError(
+                        "Forbidden",
+                        request=Request("POST", "https://example.com"),
+                        response=Response(
+                            403,
+                            json={"error": {"message": "Content stream finished due to exceeded streaming time."}},
+                        ),
+                    )
+                return SentActivity(id="stream-1", activity_params=activity)
+
+            async def mock_update(conversation_id, activity_id, activity):
+                updates.append(
+                    {
+                        "id": activity_id,
+                        "text": activity.text,
+                        "has_streaminfo": any(
+                            getattr(e, "type", None) == "streaminfo" for e in (activity.entities or [])
+                        ),
+                        "channel_data": activity.channel_data,
+                    }
+                )
+                return SentActivity(id=activity_id, activity_params=activity)
+
+            mock_api_client.conversations.create_activity = mock_create
+            mock_api_client.conversations.update_activity = mock_update
+            stream = HttpStream(mock_api_client, conversation_reference)
+
+            stream.emit("Final answer")
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            result = await stream.close()
+
+            # After the timeout, close() updates the original message in place rather than
+            # posting a duplicate: exactly one update, reusing the id, with no stream markers.
+            assert stream._timed_out is True
+            assert len(updates) == 1
+            assert updates[0]["id"] == "stream-1"
+            assert updates[0]["text"] == "Final answer"
+            assert updates[0]["has_streaminfo"] is False
+            assert updates[0]["channel_data"] is None
+            assert result is not None
+
+    @pytest.mark.asyncio
+    async def test_stream_timeout_during_streaming_updates_in_place(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        """If a chunk send times out mid-stream, close() updates the original message in place."""
+        create_calls = 0
+        updates: list[dict] = []
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+        with patcher:
+
+            async def mock_create(conversation_id, activity):
+                nonlocal create_calls
+                create_calls += 1
+                if create_calls == 2:
+                    raise HTTPStatusError(
+                        "Forbidden",
+                        request=Request("POST", "https://example.com"),
+                        response=Response(
+                            403,
+                            json={"error": {"message": "Content stream finished due to exceeded streaming time."}},
+                        ),
+                    )
+                return SentActivity(id="stream-1", activity_params=activity)
+
+            async def mock_update(conversation_id, activity_id, activity):
+                updates.append(
+                    {
+                        "id": activity_id,
+                        "text": activity.text,
+                        "has_streaminfo": any(
+                            getattr(e, "type", None) == "streaminfo" for e in (activity.entities or [])
+                        ),
+                    }
+                )
+                return SentActivity(id=activity_id, activity_params=activity)
+
+            mock_api_client.conversations.create_activity = mock_create
+            mock_api_client.conversations.update_activity = mock_update
+            stream = HttpStream(mock_api_client, conversation_reference)
+
+            # First chunk streams fine (create #1 -> id assigned).
+            stream.emit("chunk 1 ")
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            # Second chunk send times out (create #2 -> 403), swallowed, _timed_out set.
+            stream.emit("chunk 2")
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            assert stream._timed_out is True
+
+            result = await stream.close()
+
+            # close() takes the timed-out branch and updates the original message in place.
+            assert len(updates) == 1
+            assert updates[0]["id"] == "stream-1"
+            assert updates[0]["text"] == "chunk 1 chunk 2"
+            assert updates[0]["has_streaminfo"] is False
+            assert result is not None
+
+    @pytest.mark.asyncio
+    async def test_close_returns_stream_id_when_final_response_has_placeholder(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        """The final streaming response is empty, so close() must retain the first chunk's id."""
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+        close_activities: list[SentActivity] = []
+        close_event = asyncio.Event()
+
+        async def handle_close(activity: SentActivity) -> None:
+            close_activities.append(activity)
+            close_event.set()
+
+        with patcher:
+            stream = HttpStream(mock_api_client, conversation_reference)
+            stream.on_close(handle_close)
+
+            stream.emit("Streamed content")
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            result = await stream.close()
+
+        assert result is not None
+        assert result.id == "activity-1"
+        await asyncio.wait_for(close_event.wait(), timeout=1)
+        assert close_activities == [result]
+        assert close_activities[0].id == "activity-1"
+
+    @pytest.mark.asyncio
+    async def test_final_activity_last_wins(self, mock_api_client, conversation_reference, patch_loop_call_later):
+        """When multiple MessageActivityInputs are emitted, the last one's non-text fields are used."""
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+
+        update_call_count = 0
+        original_create = mock_api_client.conversations.create_activity
+
+        async def mock_send(*args):
+            activity = args[-1]
+            nonlocal update_call_count
+            if (
+                hasattr(activity, "id")
+                and activity.id
+                and not any(e.type == "streaminfo" for e in (activity.entities or []))
+            ):
+                update_call_count += 1
+                return SentActivity(id=activity.id, activity_params=activity)
+            return await original_create(*args)
+
+        mock_api_client.conversations.create_activity = mock_send
+        mock_api_client.conversations.update_activity = mock_send
+
+        with patcher:
+            stream = HttpStream(mock_api_client, conversation_reference)
+
+            early_actions = SuggestedActions(
+                to=[],
+                actions=[CardAction(type=CardActionType.IM_BACK, title="Early", value="early")],
+            )
+            late_actions = SuggestedActions(
+                to=[],
+                actions=[CardAction(type=CardActionType.IM_BACK, title="Late", value="late")],
+            )
+
+            stream.emit("Hello ")
+            stream.emit(MessageActivityInput(text="world").with_suggested_actions(early_actions))
+            stream.emit(MessageActivityInput().add_ai_generated().with_suggested_actions(late_actions))
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            result = await stream.close()
+            assert result is not None
+            # The final activity should use the last emitted MessageActivityInput's suggested actions
+            assert result.activity_params.suggested_actions == late_actions
+            # Text should be accumulated from all emits
+            assert result.activity_params.text == "Hello world"
+
+    @pytest.mark.asyncio
+    async def test_suggested_actions_on_final_message(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        """Suggested actions emitted mid-stream appear on the final close() message."""
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+
+        update_call_count = 0
+        original_create = mock_api_client.conversations.create_activity
+
+        async def mock_send(*args):
+            activity = args[-1]
+            nonlocal update_call_count
+            if (
+                hasattr(activity, "id")
+                and activity.id
+                and not any(e.type == "streaminfo" for e in (activity.entities or []))
+            ):
+                update_call_count += 1
+                return SentActivity(id=activity.id, activity_params=activity)
+            return await original_create(*args)
+
+        mock_api_client.conversations.create_activity = mock_send
+        mock_api_client.conversations.update_activity = mock_send
+
+        with patcher:
+            stream = HttpStream(mock_api_client, conversation_reference)
+
+            actions = SuggestedActions(
+                to=[],
+                actions=[
+                    CardAction(type=CardActionType.IM_BACK, title="Option A", value="a"),
+                    CardAction(type=CardActionType.IM_BACK, title="Option B", value="b"),
+                ],
+            )
+
+            stream.emit("Streaming content...")
+            stream.emit(MessageActivityInput().with_suggested_actions(actions))
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            result = await stream.close()
+            assert result is not None
+            assert result.activity_params.suggested_actions is not None
+            assert len(result.activity_params.suggested_actions.actions) == 2
+            assert result.activity_params.suggested_actions.actions[0].title == "Option A"
+
+    @pytest.mark.asyncio
+    async def test_sensitivity_label_on_final_message(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        """Keeps a sensitivity label from the last emitted message on the final message."""
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+
+        with patcher:
+            stream = HttpStream(mock_api_client, conversation_reference)
+
+            stream.emit("Streaming content...")
+            stream.emit(MessageActivityInput().add_sensitivity_label(SensitivityUsageInfo(at_id="label-id")))
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            result = await stream.close()
+            assert result is not None
+            entities = result.activity_params.model_dump(by_alias=True, exclude_none=True)["entities"]
+            roots = [e for e in entities if e.get("type") == "https://schema.org/Message"]
+            assert len(roots) == 1
+            assert roots[0]["usageInfo"] == {"@type": "CreativeWork", "@id": "label-id"}
+
+    @pytest.mark.asyncio
+    async def test_text_format_retained_on_intermediate_chunks_and_final_message(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        """Last emitted message's text_format applies to intermediate typing chunks and the
+        final message (matches the attachments/entities/suggested_actions last-wins behavior)."""
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+        with patcher:
+            stream = HttpStream(mock_api_client, conversation_reference)
+
+            # First message carries no text_format.
+            stream.emit(MessageActivityInput(text="hello "))
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            # A later message sets text_format; last-message-wins semantics apply.
+            stream.emit(MessageActivityInput(text="world").with_text_format("extendedmarkdown"))
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            result = await stream.close()
+
+            sent = mock_api_client.sent_activities
+            # First intermediate chunk (sent before text_format was ever emitted) has none.
+            assert sent[0].type == "typing"
+            assert sent[0].text_format is None
+
+            # Second intermediate chunk, sent after the text_format-carrying message, retains it.
+            assert sent[1].type == "typing"
+            assert sent[1].text_format == "extendedmarkdown"
+
+            # Final message also carries the last emitted text_format.
+            assert result is not None
+            assert result.activity_params.type == "message"
+            assert result.activity_params.text_format == "extendedmarkdown"
+            assert result.activity_params.text == "hello world"
+
+    @pytest.mark.asyncio
+    async def test_informative_update_sources_its_own_text_format(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        """An informative update keeps its own text_format and is NOT overwritten by the
+        last emitted message's format (the previous behavior incorrectly applied
+        _final_activity.text_format to informative updates)."""
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+        with patcher:
+            stream = HttpStream(mock_api_client, conversation_reference)
+
+            # Informative update with its own text_format, plus a message carrying a DIFFERENT
+            # format in the same flush cycle. The informative chunk must keep its own value.
+            stream.emit(
+                TypingActivityInput()
+                .with_text("Checking the release status...")
+                .with_channel_data(ChannelData(stream_type="informative"))
+                .with_text_format("extendedmarkdown")
+            )
+            stream.emit(MessageActivityInput(text="body").with_text_format("markdown"))
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            sent = mock_api_client.sent_activities
+            informative = [a for a in sent if getattr(a.channel_data, "stream_type", None) == "informative"]
+            assert len(informative) == 1
+            assert informative[0].type == "typing"
+            assert informative[0].text == "Checking the release status..."
+            assert informative[0].text_format == "extendedmarkdown"
+
+    @pytest.mark.asyncio
+    async def test_update_with_text_format_sends_informative_chunk_with_that_format(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        """update(text, text_format) sends an informative typing chunk carrying that format."""
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+        with patcher:
+            stream = HttpStream(mock_api_client, conversation_reference)
+            stream.update("Thinking...", "extendedmarkdown")
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            sent = mock_api_client.sent_activities
+            assert sent[0].type == "typing"
+            assert sent[0].channel_data is not None
+            assert sent[0].channel_data.stream_type == "informative"
+            assert sent[0].text_format == "extendedmarkdown"
+
+    @pytest.mark.asyncio
+    async def test_update_without_text_format_omits_it(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        """update(text) and update(text, None) omit text_format (Teams default: markdown)."""
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+        with patcher:
+            stream = HttpStream(mock_api_client, conversation_reference)
+            stream.update("no format")
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+            stream.update("explicit none", None)
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            sent = mock_api_client.sent_activities
+            assert sent[0].type == "typing"
+            assert sent[0].text_format is None
+            assert sent[1].text_format is None
+
+    @pytest.mark.asyncio
+    async def test_final_send_timeout_retains_text_format(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        """The timeout fallback (sendFinal-equivalent) still carries the last emitted text_format
+        since it reuses the same buffered final activity."""
+        create_calls = 0
+        updates: list[dict] = []
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+        with patcher:
+
+            async def mock_create(conversation_id, activity):
+                nonlocal create_calls
+                create_calls += 1
+                if create_calls == 2:
+                    raise HTTPStatusError(
+                        "Forbidden",
+                        request=Request("POST", "https://example.com"),
+                        response=Response(
+                            403,
+                            json={"error": {"message": "Content stream finished due to exceeded streaming time."}},
+                        ),
+                    )
+                return SentActivity(id="stream-1", activity_params=activity)
+
+            async def mock_update(conversation_id, activity_id, activity):
+                updates.append({"id": activity_id, "text": activity.text, "text_format": activity.text_format})
+                return SentActivity(id=activity_id, activity_params=activity)
+
+            mock_api_client.conversations.create_activity = mock_create
+            mock_api_client.conversations.update_activity = mock_update
+            stream = HttpStream(mock_api_client, conversation_reference)
+
+            stream.emit(MessageActivityInput(text="Final answer").with_text_format("extendedmarkdown"))
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            result = await stream.close()
+
+            assert stream._timed_out is True
+            assert len(updates) == 1
+            assert updates[0]["text"] == "Final answer"
+            assert updates[0]["text_format"] == "extendedmarkdown"
+            assert result is not None
+
+    @pytest.mark.asyncio
+    async def test_close_waits_for_flush_to_complete(self, mock_api_client, conversation_reference):
+        """close() must not send the final message while a flush is still mid-await."""
+        stream = HttpStream(mock_api_client, conversation_reference)
+
+        # Simulate a flush in progress: lock held, _id assigned, text accumulated.
+        # This mirrors the window after the inner queue drain but before SendActivity awaits resolve.
+        await stream._lock.acquire()
+        stream._id = "activity-1"
+        stream._text = "Response text"
+
+        close_task = asyncio.create_task(stream.close())
+
+        # Give close() a chance to enter its wait loop, then confirm it has not sent the final message yet.
+        await asyncio.sleep(0.05)
+        assert mock_api_client.send_call_count == 0
+        assert not close_task.done()
+
+        # Release the lock and signal — close() should now proceed.
+        stream._lock.release()
+        stream._state_changed.set()
+
+        result = await close_task
+        assert result is not None
+        assert result.id == "activity-1"
+        assert mock_api_client.send_call_count == 1
+        assert mock_api_client.sent_activities[0].text == "Response text"
+
+    @pytest.mark.asyncio
+    async def test_emit_after_close_reopens_stream_for_next_message(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+        close_results: list[SentActivity] = []
+        close_event = asyncio.Event()
+
+        async def handle_close(activity: SentActivity) -> None:
+            close_results.append(activity)
+            close_event.set()
+
+        with patcher:
+            stream = HttpStream(mock_api_client, conversation_reference)
+            stream.on_close(handle_close)
+
+            stream.emit("First streamed message")
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            first_result = await stream.close()
+            await asyncio.wait_for(close_event.wait(), timeout=1)
+            close_event.clear()
+            assert first_result is not None
+            assert stream.closed is True
+
+            repeated_result = await stream.close()
+            assert repeated_result is first_result
+            assert stream.closed is True
+
+            stream.emit("Second streamed message")
+            assert stream.closed is False
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            second_result = await stream.close()
+            await asyncio.wait_for(close_event.wait(), timeout=1)
+            assert second_result is not None
+            assert stream.closed is True
+
+            assert first_result.id != second_result.id
+            assert first_result.activity_params.text == "First streamed message"
+            assert second_result.activity_params.text == "Second streamed message"
+            assert [result.id for result in close_results] == [first_result.id, second_result.id]
+
+    @pytest.mark.asyncio
+    async def test_reply_to_id_threads_all_streamed_sends(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        """Every streamed send (informative, streaming, final) is threaded under the inbound
+        activity via reply_to_id so the response replies within the original message thread."""
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+        with patcher:
+            stream = HttpStream(mock_api_client, conversation_reference)
+
+            stream.update("Thinking...")  # informative update
+            stream.emit("hello ")  # streaming chunk
+            stream.emit("world")
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            result = await stream.close()  # final message
+
+            assert len(mock_api_client.sent_activities) > 0
+            # Informative, streaming, and final sends are all threaded to the inbound message.
+            assert all(a.reply_to_id == "test-activity" for a in mock_api_client.sent_activities)
+
+            # And specifically the final message.
+            final_activities = [
+                a
+                for a in mock_api_client.sent_activities
+                if a.channel_data is not None and a.channel_data.stream_type == "final"
+            ]
+            assert len(final_activities) == 1
+            assert final_activities[0].reply_to_id == "test-activity"
+            assert result is not None
+            assert result.activity_params.reply_to_id == "test-activity"
+
+    @pytest.mark.asyncio
+    async def test_reply_to_id_set_on_timeout_in_place_update(
+        self, mock_api_client, conversation_reference, patch_loop_call_later
+    ):
+        """The in-place update taken after a streaming timeout is also threaded under the
+        inbound activity via reply_to_id."""
+        create_calls = 0
+        updated_activities: list = []
+        loop = asyncio.get_running_loop()
+        patcher, scheduled = patch_loop_call_later(loop)
+        with patcher:
+
+            async def mock_create(conversation_id, activity):
+                nonlocal create_calls
+                create_calls += 1
+                if create_calls == 2:
+                    # The final streamed send (carries streamInfo) trips the ten-minute limit,
+                    # forcing the in-place update path.
+                    raise HTTPStatusError(
+                        "Forbidden",
+                        request=Request("POST", "https://example.com"),
+                        response=Response(
+                            403,
+                            json={"error": {"message": "Content stream finished due to exceeded streaming time."}},
+                        ),
+                    )
+                return SentActivity(id="stream-1", activity_params=activity)
+
+            async def mock_update(conversation_id, activity_id, activity):
+                updated_activities.append(activity)
+                return SentActivity(id=activity_id, activity_params=activity)
+
+            mock_api_client.conversations.create_activity = mock_create
+            mock_api_client.conversations.update_activity = mock_update
+            stream = HttpStream(mock_api_client, conversation_reference)
+
+            stream.emit("Final answer")
+            await asyncio.sleep(0)
+            await self._run_scheduled_flushes(scheduled)
+
+            await stream.close()
+
+            assert stream._timed_out is True
+            assert len(updated_activities) == 1
+            assert updated_activities[0].reply_to_id == "test-activity"
+
+
+def _http_error(status_code: int) -> HTTPStatusError:
+    return HTTPStatusError(
+        "error",
+        request=Request("POST", "https://example.com"),
+        response=Response(status_code),
+    )
+
+
+class TestHttpStreamReplyChain:
+    @pytest.fixture
+    def api_client(self):
+        client = MagicMock(spec=ApiClient)
+        client.from_service_url.return_value = client
+        client.conversations = MagicMock()
+        client.conversations._create_reply_chain_activity = AsyncMock(
+            side_effect=lambda conversation_id, activity_id, activity: SentActivity(
+                id="stream-1", activity_params=activity
+            )
+        )
+        client.conversations.create_activity = AsyncMock(
+            side_effect=lambda conversation_id, activity: SentActivity(id="created-1", activity_params=activity)
+        )
+        client.conversations.update_activity = AsyncMock(
+            side_effect=lambda conversation_id, activity_id, activity: SentActivity(
+                id=activity_id, activity_params=activity
+            )
+        )
+        return client
+
+    @pytest.fixture
+    def ref(self):
+        return ConversationReference(
+            service_url="https://smba.trafficmanager.net/teams/",
+            bot=Account(id="test-bot", name="Test Bot"),
+            conversation=ConversationAccount(id="conversation-id", conversation_type="personal"),
+            activity_id="test-activity",
+            channel_id="msteams",
+        )
+
+    @pytest.fixture
+    def reply_chain(self):
+        return StreamReplyChain(chat_or_channel_id="chat-id", reply_chain_id="root-1")
+
+    @pytest.mark.asyncio
+    async def test_creates_the_first_chunk_in_the_reply_chain_and_sends_the_rest_to_the_conversation(
+        self, api_client, ref, reply_chain
+    ):
+        stream = HttpStream(api_client, ref, StreamOptions(reply_chain))
+
+        stream.emit("one")
+        await asyncio.sleep(0)
+        stream.emit("two")
+        await asyncio.sleep(0)
+        await stream.close()
+
+        api_client.conversations._create_reply_chain_activity.assert_called_once()
+        args = api_client.conversations._create_reply_chain_activity.call_args.args
+        assert args[:2] == ("chat-id", "root-1")
+        assert isinstance(args[2], TypingActivityInput)
+        assert args[2].id is None
+        assert args[2].reply_to_id == "test-activity"
+        assert args[2].conversation == ref.conversation
+        later = api_client.conversations.create_activity.call_args_list
+        assert len(later) == 2
+        assert all(call.args[0] == "conversation-id" for call in later)
+        assert all(call.args[1].id == "stream-1" for call in later)
+
+    @pytest.mark.asyncio
+    async def test_the_first_chunk_in_the_reply_chain_does_not_emit_the_preview_warning(self, ref, reply_chain):
+        conversations = ConversationClient("https://service.example", Client(ClientOptions()))
+        activities = MagicMock()
+        activities.create_reply_chain = AsyncMock(
+            side_effect=lambda conversation_id, activity_id, activity, **kwargs: SentActivity(
+                id="stream-1", activity_params=activity
+            )
+        )
+        activities.create = AsyncMock(
+            side_effect=lambda conversation_id, activity, **kwargs: SentActivity(
+                id="created-1", activity_params=activity
+            )
+        )
+        conversations._activities_client = activities  # pyright: ignore[reportPrivateUsage]
+        client = MagicMock(spec=ApiClient)
+        client.from_service_url.return_value = client
+        client.conversations = conversations
+        stream = HttpStream(client, ref, StreamOptions(reply_chain))
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            stream.emit("one")
+            await asyncio.sleep(0)
+            await stream.close()
+
+        activities.create_reply_chain.assert_called_once()
+        assert [w for w in caught if issubclass(w.category, ExperimentalWarning)] == []
+
+    @pytest.mark.asyncio
+    async def test_creates_in_the_conversation_when_there_is_no_reply_chain(self, api_client, ref):
+        stream = HttpStream(api_client, ref)
+
+        stream.emit("one")
+        await asyncio.sleep(0)
+        await stream.close()
+
+        api_client.conversations._create_reply_chain_activity.assert_not_called()
+        assert api_client.conversations.create_activity.call_args_list[0].args[0] == "conversation-id"
+
+    @pytest.fixture
+    def channel_ref(self, ref):
+        return ref.model_copy(
+            update={
+                "conversation": ConversationAccount(
+                    id="19:channel@thread.tacv2;messageid=100", conversation_type="channel"
+                )
+            }
+        )
+
+    @pytest.fixture
+    def channel_reply_chain(self):
+        return StreamReplyChain(chat_or_channel_id="19:channel@thread.tacv2", reply_chain_id="100")
+
+    @pytest.mark.asyncio
+    async def test_creates_the_first_chunk_in_the_conversation_when_a_channel_answers_404(
+        self, api_client, channel_ref, channel_reply_chain
+    ):
+        api_client.conversations._create_reply_chain_activity = AsyncMock(side_effect=_http_error(404))
+        stream = HttpStream(api_client, channel_ref, StreamOptions(channel_reply_chain))
+
+        stream.emit("one")
+        await asyncio.sleep(0)
+        stream.emit("two")
+        await asyncio.sleep(0)
+        await stream.close()
+
+        api_client.conversations._create_reply_chain_activity.assert_called_once()
+        calls = api_client.conversations.create_activity.call_args_list
+        assert len(calls) == 3
+        assert all(call.args[0] == "19:channel@thread.tacv2;messageid=100" for call in calls)
+        first = calls[0].args[1]
+        assert first.id is None
+        assert first.reply_to_id == "test-activity"
+        assert isinstance(first, TypingActivityInput)
+
+    @pytest.mark.asyncio
+    async def test_later_chunks_follow_the_message_created_by_the_fallback(
+        self, api_client, channel_ref, channel_reply_chain
+    ):
+        api_client.conversations._create_reply_chain_activity = AsyncMock(side_effect=_http_error(404))
+        stream = HttpStream(api_client, channel_ref, StreamOptions(channel_reply_chain))
+
+        stream.emit("one")
+        await asyncio.sleep(0)
+        stream.emit("two")
+        await asyncio.sleep(0)
+        result = await stream.close()
+
+        calls = api_client.conversations.create_activity.call_args_list
+        assert [call.args[1].id for call in calls[1:]] == ["created-1", "created-1"]
+        assert result is not None
+        assert result.id == "created-1"
+        api_client.conversations._create_reply_chain_activity.assert_called_once()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "reply_chain_id", ["root-1", "0", "000", "", "١٢٣"], ids=["text", "zero", "all-zeros", "empty", "non-ascii"]
+    )
+    async def test_does_not_fall_back_in_a_channel_when_the_reply_chain_id_is_not_a_plain_number(
+        self, api_client, channel_ref, reply_chain_id
+    ):
+        api_client.conversations._create_reply_chain_activity = AsyncMock(side_effect=_http_error(404))
+        reply_chain = StreamReplyChain(chat_or_channel_id="19:channel@thread.tacv2", reply_chain_id=reply_chain_id)
+        stream = HttpStream(api_client, channel_ref, StreamOptions(reply_chain))
+
+        with pytest.raises(HTTPStatusError):
+            await stream._send(TypingActivityInput(text="one").add_stream_update(1))
+
+        api_client.conversations.create_activity.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("conversation_type", ["personal", "groupChat"])
+    async def test_does_not_fall_back_in_a_chat_when_the_reply_chain_id_is_a_plain_number(
+        self, api_client, ref, conversation_type
+    ):
+        api_client.conversations._create_reply_chain_activity = AsyncMock(side_effect=_http_error(404))
+        reply_chain = StreamReplyChain(chat_or_channel_id="chat-id", reply_chain_id="100")
+        chat_ref = ref.model_copy(
+            update={"conversation": ConversationAccount(id="conversation-id", conversation_type=conversation_type)}
+        )
+        stream = HttpStream(api_client, chat_ref, StreamOptions(reply_chain))
+
+        with pytest.raises(HTTPStatusError):
+            await stream._send(TypingActivityInput(text="one").add_stream_update(1))
+
+        api_client.conversations.create_activity.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status_code", [400, 403, 500])
+    async def test_does_not_fall_back_in_a_channel_for_other_statuses(
+        self, api_client, channel_ref, channel_reply_chain, status_code
+    ):
+        api_client.conversations._create_reply_chain_activity = AsyncMock(side_effect=_http_error(status_code))
+        stream = HttpStream(api_client, channel_ref, StreamOptions(channel_reply_chain))
+
+        with pytest.raises((HTTPStatusError, TerminalStreamError)):
+            await stream._send(TypingActivityInput(text="one").add_stream_update(1))
+
+        api_client.conversations._create_reply_chain_activity.assert_called_once()
+        api_client.conversations.create_activity.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_raises_the_error_of_the_fallback(self, api_client, channel_ref, channel_reply_chain):
+        api_client.conversations._create_reply_chain_activity = AsyncMock(side_effect=_http_error(404))
+        api_client.conversations.create_activity = AsyncMock(side_effect=_http_error(500))
+        stream = HttpStream(api_client, channel_ref, StreamOptions(channel_reply_chain))
+
+        with pytest.raises(HTTPStatusError):
+            await stream._send(TypingActivityInput(text="one").add_stream_update(1))
+
+        api_client.conversations._create_reply_chain_activity.assert_called_once()
+        api_client.conversations.create_activity.assert_called_once()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status_code", [400, 404, 500])
+    async def test_does_not_fall_back_when_the_reply_chain_call_fails(self, api_client, ref, reply_chain, status_code):
+        api_client.conversations._create_reply_chain_activity = AsyncMock(side_effect=_http_error(status_code))
+        stream = HttpStream(api_client, ref, StreamOptions(reply_chain))
+
+        with pytest.raises(HTTPStatusError):
+            await stream._send(TypingActivityInput(text="one").add_stream_update(1))
+
+        api_client.conversations.create_activity.assert_not_called()

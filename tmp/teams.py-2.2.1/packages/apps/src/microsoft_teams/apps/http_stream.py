@@ -1,0 +1,518 @@
+"""
+Copyright (c) Microsoft Corporation. All rights reserved.
+Licensed under the MIT License.
+"""
+
+import asyncio
+import logging
+from collections import deque
+from dataclasses import dataclass
+from typing import Awaitable, Callable, NamedTuple, Optional, Union
+
+from httpx2 import HTTPStatusError
+from microsoft_teams.api import (
+    ApiClient,
+    ChannelData,
+    ConversationReference,
+    MessageActivityInput,
+    PlanInfoEntity,
+    SentActivity,
+    TextFormat,
+    TypingActivityInput,
+)
+from microsoft_teams.common import EventEmitter
+from typing_extensions import deprecated
+
+from .plugins.streamer import (
+    PlanConflictStreamError,
+    StreamerEvent,
+    StreamerProtocol,
+    StreamNotAllowedError,
+    StreamTimedOutError,
+    TerminalStreamError,
+)
+from .utils import RetryOptions, retry
+
+logger = logging.getLogger(__name__)
+
+
+class StreamReplyChain(NamedTuple):
+    """Where the first message of a stream is created, as a reply in a reply chain (thread).
+
+    This API is in preview and may change in the future.
+    Diagnostic: ExperimentalTeamsThreading
+    """
+
+    chat_or_channel_id: str
+    """The id of the chat or channel the reply chain is in, from `channel_data.chat.id` or `channel_data.channel.id`.
+
+    Only the first message of the stream is created here.
+    The stream's conversation reference must be for the same conversation, because later chunks are sent to it.
+    """
+
+    reply_chain_id: str
+    """The id of the message at the root of the reply chain, from `channel_data.reply_chain.id`."""
+
+
+@dataclass(frozen=True)
+class StreamOptions:
+    """Options for creating a stream.
+
+    This API is in preview and may change in the future.
+    Diagnostic: ExperimentalTeamsThreading
+    """
+
+    reply_chain: Optional[StreamReplyChain] = None
+    """When set, the first message of the stream is created as a reply in this reply chain."""
+
+
+class HttpStream(StreamerProtocol):
+    """
+    HTTP-based streaming implementation for Microsoft Teams activities.
+
+    Flow:
+    1. emit() adds activities to a queue
+    2. _flush() drains the entire queue under a lock.
+    3. Informative typing updates are sent immediately if no message started.
+    4. Message text are combined into a typing chunk.
+    5. Another flush is scheduled if more items remain.
+    6. close() waits for queue to empty, then sends final message with stream_type='stream_final'
+
+    The timeout cancellation ensures only one flush operation is scheduled at a time.
+    The delays between flushes is to ensure we dont hit API rate limits with Microsoft Teams.
+    """
+
+    def __init__(self, client: ApiClient, ref: ConversationReference, options: Optional[StreamOptions] = None):
+        """
+        Initialize a new HttpStream instance.
+
+        Args:
+            client (ApiClient): The API client used to send activities to Microsoft Teams.
+            ref (ConversationReference): Reference to the Teams conversation.
+            options (Optional[StreamOptions]): Options for the stream.
+                When `options.reply_chain` is set, the first message of the stream is created as a reply in that
+                reply chain (thread).
+                Later chunks, updates and the final message always use the conversation of `ref`.
+        """
+        super().__init__()
+        self._ref = ref
+        self._reply_chain = options.reply_chain if options else None
+        self._client = client.from_service_url(ref.service_url)
+        self._events = EventEmitter[StreamerEvent]()
+
+        self._result: Optional[SentActivity] = None
+        self._lock = asyncio.Lock()
+        self._timeout: Optional[asyncio.TimerHandle] = None
+        self._pending: Optional[asyncio.Task[None]] = None
+        self._total_wait_timeout: float = 30.0
+        self._state_changed = asyncio.Event()
+
+        self._timed_out = False
+        self._reset_current_stream()
+
+    def _reset_current_stream(self) -> None:
+        """Reset per-message state for the current stream cycle."""
+        self._retired = False
+        self._index = 1
+        self._id: Optional[str] = None
+        self._text: str = ""
+        self._channel_data: ChannelData = ChannelData()
+        self._final_activity: Optional[MessageActivityInput] = None
+        self._queue: deque[Union[MessageActivityInput, TypingActivityInput, str]] = deque()
+
+    def _reset_stream_for_next_stream(self) -> None:
+        """Prepare the stream instance to start a new stream cycle."""
+        self._reset_current_stream()
+        self._result = None
+        self._timed_out = False
+
+    @property
+    @deprecated("canceled is deprecated. Teams no longer supports stopping a stream.")
+    def canceled(self) -> bool:
+        """Always return False; the SDK no longer sets this deprecated cancellation flag."""
+        return False
+
+    @property
+    def timed_out(self) -> bool:
+        """
+        Whether the stream has timed out.
+        Teams enforces a ten-minute limit from the first informative or content chunk.
+        """
+        return self._timed_out
+
+    @property
+    def closed(self) -> bool:
+        """Whether the current streamed message has been finalized."""
+        return self._result is not None
+
+    @property
+    def count(self) -> int:
+        """The total number of chunks queued to be sent."""
+        return len(self._queue)
+
+    @property
+    def sequence(self) -> int:
+        """The sequence number, representing the number of stream activities sent."""
+        return self._index
+
+    def on_chunk(self, handler: Callable[[SentActivity], Awaitable[None]]):
+        self._events.on("chunk", handler)
+
+    def on_close(self, handler: Callable[[SentActivity], Awaitable[None]]):
+        self._events.on("close", handler)
+
+    def emit(self, activity: Union[MessageActivityInput, TypingActivityInput, str]) -> None:
+        """
+        Emit a new activity to the stream.
+
+        An explicit reply_to_id on the final message is preserved. Otherwise,
+        the conversation reference's activity ID is used.
+
+        Args:
+            activity: The activity to emit.
+        """
+
+        if self.closed or self._retired:
+            logger.debug("starting a new streamed message")
+            self._reset_stream_for_next_stream()
+
+        if isinstance(activity, str):
+            activity = MessageActivityInput(text=activity, type="message")
+        self._queue.append(activity)
+
+        if not self._pending and not self._timeout:
+            # Schedule a flush immediately when no timeout is set (first emit)
+            self._pending = asyncio.create_task(self._flush())
+
+    def update(self, text: str, text_format: Optional[TextFormat] = None) -> None:
+        """
+        Send status updates before emitting (ex. "Thinking...").
+
+        Args:
+            text: The status text to send.
+            text_format: Format of ``text`` (ex. ``'extendedmarkdown'``). Omit or pass
+                ``None`` to use the Teams default (``'markdown'``).
+        """
+        typing_update = TypingActivityInput().with_text(text).with_channel_data(ChannelData(stream_type="informative"))
+        if text_format is not None:
+            typing_update.with_text_format(text_format)
+        self.emit(typing_update)
+
+    def clear_text(self) -> None:
+        """
+        Discard everything accumulated so far so the caller can emit a fresh
+        card-only final activity.
+
+        Clears the text buffer, drops queued message items so the next flush
+        doesn't repopulate it, and discards the promoted final activity so any
+        previously-flushed attachments/suggested actions aren't sent if the
+        caller never emits a replacement. The stream id and channel data are
+        kept intact so the new final activity still updates the stream in place.
+        """
+        # Safe without the lock: no await points here, so this runs atomically
+        # w.r.t. the event loop and can't interleave with _flush's critical
+        # section (_flush drains the queue before it ever awaits).
+        self._text = ""
+        self._queue = deque(item for item in self._queue if not isinstance(item, MessageActivityInput))
+        self._final_activity = None
+
+    async def _wait_for_id_and_queue(self):
+        """Wait until _id is set, the queue is empty, and no flush is in progress, with a total timeout."""
+
+        async def _poll():
+            while self._queue or not self._id or self._lock.locked():
+                await self._state_changed.wait()
+                self._state_changed.clear()
+
+        try:
+            await asyncio.wait_for(_poll(), timeout=self._total_wait_timeout)
+            return True
+        except asyncio.TimeoutError:
+            return False
+
+    async def close(self) -> Optional[SentActivity]:
+        """
+        Finalize the current streamed message.
+
+        Closing is idempotent until the next emit or update. Emitting or
+        updating after close starts a new streamed message using the same
+        stream instance.
+
+        A Plan timeout or final Plan conflict raises once and retires the failed
+        cycle. Further closes return None until the next emit or update.
+        """
+        if self.closed:
+            logger.debug("stream already closed with result")
+            assert self._result is not None
+            return self._result
+
+        if self._retired:
+            logger.debug("failed stream cycle already retired, nothing to close")
+            return None
+
+        if self._index == 1 and not self._queue and not self._lock.locked():
+            logger.debug("stream has no content to send, returning None")
+            return None
+
+        # Wait until _id is set, queue is empty, and no flush is in progress
+        result = await self._wait_for_id_and_queue()
+        if not result:
+            logger.warning(
+                "Timeout while waiting for _id to be set, queue to be empty, and flush to complete, cannot close stream"
+            )
+            return None
+
+        has_content = (
+            self._text != ""
+            or (self._final_activity and self._final_activity.attachments)
+            or (self._final_activity and self._final_activity.suggested_actions)
+        )
+        if not has_content:
+            logger.warning("no text, attachments, or suggested actions to send, cannot close stream")
+            return None
+
+        # Build final message from the last emitted MessageActivityInput (last wins)
+        if self._timed_out:
+            res = await self._send_final()
+        else:
+            activity = self._final_activity or MessageActivityInput()
+            activity.with_text(self._text).with_channel_data(self._channel_data)
+            activity.id = self._id
+            activity.add_stream_final()
+            try:
+                res = await self._send_with_retry(activity)
+            except PlanConflictStreamError:
+                if any(isinstance(entity, PlanInfoEntity) for entity in activity.entities or []):
+                    self._reset_current_stream()
+                    self._retired = True
+                raise
+            except StreamTimedOutError:
+                # The final streamed send tripped the ten-minute limit. Update the original
+                # message in place with the buffered content: reuse the id and drop the
+                # streamInfo entity + stream channel data so this routes to update, not create.
+                res = await self._send_final()
+
+        # Emit close event
+        self._events.emit("close", res)
+
+        # Reset buffered message state; keep event handlers and terminal status.
+        self._reset_current_stream()
+        self._result = res
+        logger.debug("stream closed with result: %s", res)
+
+        return res
+
+    async def _send_with_retry(
+        self,
+        activity: Union[TypingActivityInput, MessageActivityInput],
+        options: Optional[RetryOptions] = None,
+    ) -> SentActivity:
+        """Send through retry, excluding terminal stream errors and Plan conflicts."""
+        return await retry(
+            lambda: self._send(activity),
+            options=options or RetryOptions(),
+            non_retryable=(TerminalStreamError, PlanConflictStreamError),
+        )
+
+    async def _send_final(self) -> SentActivity:
+        """Finalize the buffered stream content as a plain message update.
+
+        This fallback is only valid for ordinary streamed content. If the buffered final
+        payload still contains a ``PlanInfoEntity``, we cannot reuse the original streamed
+        message as a PUT update because Plan completion is sent through the Plan lifecycle
+        flow as a POST. In that case, raise ``StreamTimedOutError`` so the caller can recover
+        by completing the Plan via ``Plan.complete()`` instead of retrying the same stream
+        close path.
+        """
+        activity = self._final_activity or MessageActivityInput()
+        if any(isinstance(entity, PlanInfoEntity) for entity in activity.entities or []):
+            self._reset_current_stream()
+            self._retired = True
+            raise StreamTimedOutError(
+                "The stream timed out before the Plan could be completed. "
+                "Plan completion requires a POST, so the existing streamed message "
+                "cannot be finalized using the PUT update fallback."
+            )
+        activity.with_text(self._text)
+        activity.id = self._id
+        activity.entities = [e for e in (activity.entities or []) if e.type != "streaminfo"]
+        activity.channel_data = None
+        return await self._send_with_retry(activity)
+
+    async def _flush(self) -> None:
+        """
+        Flush the current activity queue.
+        """
+        # If there are no items in the queue, nothing to flush
+        if self._lock.locked():
+            return
+
+        await self._lock.acquire()
+
+        try:
+            if not self._queue:
+                return
+            if self._timeout is not None:
+                self._timeout.cancel()
+                self._timeout = None
+
+            informative_updates: list[TypingActivityInput] = []
+            start_length = len(self._queue)
+
+            while self._queue:
+                activity = self._queue.popleft()
+
+                if isinstance(activity, MessageActivityInput):
+                    self._text += activity.text or ""
+                    self._final_activity = activity
+                if isinstance(activity, (MessageActivityInput, TypingActivityInput)) and activity.channel_data:
+                    merged = {**self._channel_data.model_dump(), **activity.channel_data.model_dump()}
+                    self._channel_data = ChannelData(**merged)
+                if (
+                    isinstance(activity, TypingActivityInput)
+                    and getattr(activity.channel_data, "stream_type", None) == "informative"
+                    and self._text == ""
+                ):
+                    # If `_text` is not empty then it's possible that streaming has started.
+                    # And so informative updates cannot be sent.
+                    informative_updates.append(activity)
+
+            if start_length == 0:
+                logger.debug("No activities to flush")
+                return
+
+            if self._timed_out:
+                return
+
+            # Streamed text chunks use last-emitted-message-wins for text_format (same as
+            # attachments/entities/etc.), so they render like the final message.
+            text_format = self._final_activity.text_format if self._final_activity else None
+
+            # Send informative updates immediately. Each carries its own text_format, so keep the update's own value.
+            for typing_update in informative_updates:
+                await self._send_activity(typing_update)
+
+            # Send the combined text chunk
+            if self._text:
+                to_send = TypingActivityInput(text=self._text)
+                if text_format:
+                    to_send.with_text_format(text_format)
+                await self._send_activity(to_send)
+
+            # If more queued, schedule another flush
+            if self._queue and not self._timeout:
+                self._timeout = asyncio.get_running_loop().call_later(0.5, lambda: asyncio.create_task(self._flush()))
+
+        finally:
+            # Reset flushing flag so future emits can trigger another flush
+            self._pending = None
+            self._lock.release()
+            self._state_changed.set()
+
+    async def _send_activity(self, to_send: TypingActivityInput):
+        """
+        Send an activity to the Teams conversation with the ID.
+
+        Args:
+            activity: The activity to send.
+        """
+        if self._id:
+            to_send = to_send.with_id(self._id)
+        to_send = to_send.add_stream_update(self._index)
+
+        try:
+            res = await self._send_with_retry(
+                to_send,
+                RetryOptions(max_delay=4.0, jitter_type="none", max_attempts=8),
+            )
+        except StreamTimedOutError:
+            return
+        self._events.emit("chunk", res)
+        self._index += 1
+        if self._id is None:
+            self._id = res.id
+            self._state_changed.set()  # Notify that _id has been set
+
+    async def _create_in_reply_chain(
+        self, reply_chain: StreamReplyChain, to_send: Union[TypingActivityInput, MessageActivityInput]
+    ) -> SentActivity:
+        """
+        Create the first message of the stream as a reply in the reply chain (thread).
+
+        In a channel, when the service answers HTTP 404 and the reply chain id is a plain non-zero number,
+        the message is created in the conversation of the stream instead, once.
+        Any other error is raised.
+        """
+        try:
+            return await self._client.conversations._create_reply_chain_activity(  # pyright: ignore[reportPrivateUsage]
+                reply_chain.chat_or_channel_id, reply_chain.reply_chain_id, to_send
+            )
+        except HTTPStatusError as e:
+            reply_chain_id = reply_chain.reply_chain_id
+            if (
+                e.response.status_code != 404
+                or self._ref.conversation.conversation_type != "channel"
+                or not (reply_chain_id.isascii() and reply_chain_id.isdigit())
+                or all(c == "0" for c in reply_chain_id)
+            ):
+                raise
+        return await self._client.conversations.create_activity(self._ref.conversation.id, to_send)
+
+    async def _send(self, to_send: Union[TypingActivityInput, MessageActivityInput]) -> SentActivity:
+        """
+        Send or update an activity to the Teams conversation.
+
+        Args:
+            activity: The activity to send.
+        """
+        to_send.from_ = self._ref.bot
+        to_send.conversation = self._ref.conversation
+        if to_send.reply_to_id is None:
+            to_send.reply_to_id = self._ref.activity_id
+
+        try:
+            if to_send.id and not any(e.type == "streaminfo" for e in (to_send.entities or [])):
+                res = await self._client.conversations.update_activity(self._ref.conversation.id, to_send.id, to_send)
+            elif self._reply_chain and not to_send.id:
+                res = await self._create_in_reply_chain(self._reply_chain, to_send)
+            else:
+                res = await self._client.conversations.create_activity(self._ref.conversation.id, to_send)
+
+            if to_send.id:
+                res = res.model_copy(update={"id": to_send.id})
+
+            return SentActivity.merge(to_send, res)
+        except HTTPStatusError as e:
+            if e.response.status_code == 409:
+                try:
+                    code = e.response.json().get("error", {}).get("code")
+                except (ValueError, AttributeError):
+                    code = None
+                if code == "PlanConflict":
+                    raise PlanConflictStreamError(str(e), request=e.request, response=e.response) from e
+
+            # Various error codes are used for streaming.
+            # https://learn.microsoft.com/en-us/microsoftteams/platform/bots/streaming-ux#response-codes
+            if e.response.status_code == 403:
+                message = ""
+                try:
+                    message = e.response.json().get("error", {}).get("message", "")
+                except ValueError:
+                    # 403 with an empty or non-JSON body: treat as an unknown stream error.
+                    pass
+
+                normalized = message.lower()
+
+                if "exceeded streaming time" in normalized:
+                    self._timed_out = True
+                    logger.warning(
+                        "The bot failed to complete the streaming process within the strict time limit of ten minutes."
+                    )
+                    raise StreamTimedOutError(message) from e
+                elif "not allowed" in normalized and "completed streamed message" not in normalized:
+                    logger.warning("The streaming API isn't allowed for the user or bot.")
+                    raise StreamNotAllowedError(message) from e
+                else:
+                    logger.warning("Teams returned a streaming error: %s", message)
+                    raise TerminalStreamError(message) from e
+            raise
