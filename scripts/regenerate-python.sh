@@ -24,7 +24,10 @@ modules=(
     apps/files/types.py
     apps/http/adapter.py
     apps/oauth_connection.py
+    apps/oauth_pending_local.py
+    apps/oauth_state.py
     apps/options.py
+    apps/plan.py
     apps/plugins/plugin_activity_event.py
     apps/plugins/plugin_activity_response_event.py
     apps/plugins/plugin_activity_sent_event.py
@@ -34,6 +37,7 @@ modules=(
     apps/plugins/streamer.py
     apps/routing/activity_route_configs.py
     apps/socket_mode/envelope.py
+    apps/socket_mode/negotiate.py
     apps/socket_mode/signalr.py
     apps/socket_mode/types.py
     apps/state/container.py
