@@ -8,70 +8,70 @@ package io.github.kotlinmania.msteams.apps.contexts
 /**
  * Runtime information about the client and session in Microsoft Teams.
  */
-data class ClientContext(
+open class ClientContext(
     /**
      * Unique ID for the current session for use in correlating telemetry data.
      * A session corresponds to the lifecycle of an app.
      * A new session begins upon the creation of a webview (on Teams mobile) or iframe (in Teams desktop) hosting the app,
      * and ends when it is destroyed.
      */
-    var appSessionId: String,
+    open var appSessionId: String,
     /**
      * The Microsoft Entra tenant ID of the current user, extracted from request auth token.
      */
-    var tenantId: String,
+    open var tenantId: String,
     /**
      * The Microsoft Entra object ID of the current user, extracted from the request auth token.
      */
-    var userId: String,
+    open var userId: String,
     /**
      * The name of the current user, extracted from the request auth token.
      */
-    var userName: String,
+    open var userName: String,
     /**
      * The developer-defined unique ID for the page this content points to.
      */
-    var pageId: String,
+    open var pageId: String,
     /**
      * The MSAL Entra token.
      */
-    var authToken: String,
+    open var authToken: String,
     /**
      * This ID is the unique identifier assigned to the app after deployment and is critical for ensuring the correct
      * app instance is recognized across hosts.
      */
-    var appId: String? = null,
+    open var appId: String? = null,
     /**
      * The Microsoft Teams ID for the team with which the content is associated.
      */
-    var teamId: String? = null,
+    open var teamId: String? = null,
     /**
      * The ID of the parent message from which this task module was launched.
      * This is only available in task modules launched from bot cards.
      */
-    var messageId: String? = null,
+    open var messageId: String? = null,
     /**
      * The Microsoft Teams ID for the channel with which the content is associated.
      */
-    var channelId: String? = null,
+    open var channelId: String? = null,
     /**
      * The Microsoft Teams ID for the chat with which the content is associated.
      */
-    var chatId: String? = null,
+    open var chatId: String? = null,
     /**
      * Meeting ID used by tab when running in meeting context.
      */
-    var meetingId: String? = null,
+    open var meetingId: String? = null,
     /**
      * The developer-defined unique ID for the sub-page this content points to.
      * This field should be used to restore to a specific state within a page,
      * such as scrolling to or activating a specific piece of content.
      */
-    var subPageId: String? = null,
+    open var subPageId: String? = null,
     /**
      * The Microsoft Teams ID for the conversation with which the content is associated.
      */
-    var resolvedConversationId: String? = null,
+    open var resolvedConversationId: String? = null,
 ) {
     /**
      * The Microsoft Teams ID for the conversation with which the content is associated.

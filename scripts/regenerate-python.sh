@@ -10,17 +10,21 @@ pyjwt_source_root="$root/../kmpy-pyjwt/tmp/pyjwt-2.15.1/jwt"
 output_root="$root/src/common/commonMain/kotlin"
 provenance_prefix="upstream-python: teams.py v2.2.1 packages/apps/src/microsoft_teams/"
 modules=(
+    apps/activity_send.py
     apps/contexts/client_context.py
+    apps/contexts/function_context.py
     apps/diagnostics/_constants.py
     apps/diagnostics/_helpers.py
     apps/diagnostics/_telemetry.py
     apps/events/base.py
+    apps/events/types.py
     apps/files/errors.py
     apps/files/graph_share.py
     apps/files/inline_image.py
     apps/files/types.py
     apps/http/adapter.py
     apps/oauth_connection.py
+    apps/options.py
     apps/plugins/plugin_activity_event.py
     apps/plugins/plugin_activity_response_event.py
     apps/plugins/plugin_activity_sent_event.py
