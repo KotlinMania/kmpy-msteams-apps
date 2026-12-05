@@ -80,8 +80,8 @@ data class SocketReadyFrame(
         excludeNone: Boolean,
     ): Map<String, Any?> {
         val result = LinkedHashMap<String, Any?>()
-        pyPutDump(result, if (byAlias) "botKey" else "bot_key", botKey, byAlias, excludeNone)
-        pyPutDump(result, if (byAlias) "connectionId" else "connection_id", connectionId, byAlias, excludeNone)
+        pyPutDump(result, "bot_key", botKey, byAlias, excludeNone)
+        pyPutDump(result, "connection_id", connectionId, byAlias, excludeNone)
         for ((extraKey, extraVal) in modelExtra) {
             pyPutDump(result, extraKey, extraVal, byAlias, excludeNone)
         }
@@ -97,9 +97,7 @@ data class SocketReadyFrame(
             val knownKeys =
                 mutableSetOf(
                     "bot_key",
-                    "botKey",
                     "connection_id",
-                    "connectionId",
                 ).apply {
                     addAll(inboundAliases("bot_key").choices)
                     addAll(inboundAliases("connection_id").choices)
@@ -196,12 +194,12 @@ data class SocketActivityEnvelope(
         excludeNone: Boolean,
     ): Map<String, Any?> {
         val result = LinkedHashMap<String, Any?>()
-        pyPutDump(result, if (byAlias) "protocolVersion" else "protocol_version", protocolVersion, byAlias, excludeNone)
-        pyPutDump(result, if (byAlias) "envelopeId" else "envelope_id", envelopeId, byAlias, excludeNone)
+        pyPutDump(result, "protocol_version", protocolVersion, byAlias, excludeNone)
+        pyPutDump(result, "envelope_id", envelopeId, byAlias, excludeNone)
         pyPutDump(result, "type", type, byAlias, excludeNone)
-        pyPutDump(result, if (byAlias) "ackRequired" else "ack_required", ackRequired, byAlias, excludeNone)
-        pyPutDump(result, if (byAlias) "botKey" else "bot_key", botKey, byAlias, excludeNone)
-        pyPutDump(result, if (byAlias) "deadlineMs" else "deadline_ms", deadlineMs, byAlias, excludeNone)
+        pyPutDump(result, "ack_required", ackRequired, byAlias, excludeNone)
+        pyPutDump(result, "bot_key", botKey, byAlias, excludeNone)
+        pyPutDump(result, "deadline_ms", deadlineMs, byAlias, excludeNone)
         pyPutDump(result, "headers", headers, byAlias, excludeNone)
         pyPutDump(result, "payload", payload, byAlias, excludeNone)
         pyPutDump(result, "activity", activity, byAlias, excludeNone)
@@ -237,16 +235,11 @@ data class SocketActivityEnvelope(
             val knownKeys =
                 mutableSetOf(
                     "protocol_version",
-                    "protocolVersion",
                     "envelope_id",
-                    "envelopeId",
                     "type",
                     "ack_required",
-                    "ackRequired",
                     "bot_key",
-                    "botKey",
                     "deadline_ms",
-                    "deadlineMs",
                     "headers",
                     "payload",
                     "activity",
@@ -331,17 +324,17 @@ data class ReplyFrame(
             val (has0, raw0) = pyLookupField(data, "status")
             if (!has0) throw PyValidationException("Missing required field: status")
             val field0 = pyRequireInt(raw0, "status")
-            val (has1, raw1) = pyLookupField(data, "protocol_version", "protocolVersion")
+            val (has1, raw1) = pyLookupField(data, "protocol_version", "protocol_version")
             val field1 = if (has1) pyRequireInt(raw1, "protocol_version") else SOCKET_MODE_PROTOCOL_VERSION
-            val (has2, raw2) = pyLookupField(data, "envelope_id", "envelopeId")
+            val (has2, raw2) = pyLookupField(data, "envelope_id", "envelope_id")
             val field2 = if (has2) pyOptionalString(raw2, "envelope_id") else null
-            val (has3, raw3) = pyLookupField(data, "bot_key", "botKey")
+            val (has3, raw3) = pyLookupField(data, "bot_key", "bot_key")
             val field3 = if (has3) pyOptionalString(raw3, "bot_key") else null
             val (has4, raw4) = pyLookupField(data, "body")
             val field4 = if (has4) raw4 else null
             val (has5, raw5) = pyLookupField(data, "ts")
             val field5 = if (has5) pyOptionalInt(raw5, "ts") else null
-            val (has6, raw6) = pyLookupField(data, "recv_at", "recvAt")
+            val (has6, raw6) = pyLookupField(data, "recv_at", "recv_at")
             val field6 = if (has6) pyOptionalInt(raw6, "recv_at") else null
             return ReplyFrame(
                 status = field0,

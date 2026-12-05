@@ -6,6 +6,7 @@ source_root="$root/tmp/teams.py-2.2.1/packages/apps/src/microsoft_teams"
 api_source_root="$root/../kmpy-msteams-api/tmp/teams.py-2.2.1/packages/api/src/microsoft_teams"
 common_source_root="$root/../kmpy-msteams-common/tmp/teams.py-2.2.1/packages/common/src/microsoft_teams"
 cards_source_root="$root/../kmpy-msteams-cards/tmp/teams.py-2.2.1/packages/cards/src/microsoft_teams"
+pyjwt_source_root="$root/../kmpy-pyjwt/tmp/pyjwt-2.15.1/jwt"
 output_root="$root/src/common/commonMain/kotlin"
 provenance_prefix="upstream-python: teams.py v2.2.1 packages/apps/src/microsoft_teams/"
 modules=(
@@ -78,9 +79,10 @@ done < "$scratch/layout"
 "$cli" translate-batch \
     --package-prefix io.github.kotlinmania.msteams \
     --source-root "$source_root" \
-    --extra-source-root "$api_source_root" \
-    --extra-source-root "$common_source_root" \
-    --extra-source-root "$cards_source_root" \
+    --external-root "microsoft_teams:io.github.kotlinmania.msteams=$api_source_root" \
+    --external-root "microsoft_teams:io.github.kotlinmania.msteams=$common_source_root" \
+    --external-root "microsoft_teams:io.github.kotlinmania.msteams=$cards_source_root" \
+    --external-root "jwt:io.github.kotlinmania.pyjwt=$pyjwt_source_root" \
     --output-root "$scratch" \
     --provenance-prefix "$provenance_prefix" \
     "${modules[@]}"

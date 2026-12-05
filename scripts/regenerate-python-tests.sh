@@ -33,6 +33,7 @@ source_root="$root/tmp/teams.py-2.2.1/packages/apps/src/microsoft_teams"
 api_source_root="$root/../kmpy-msteams-api/tmp/teams.py-2.2.1/packages/api/src/microsoft_teams"
 common_source_root="$root/../kmpy-msteams-common/tmp/teams.py-2.2.1/packages/common/src/microsoft_teams"
 cards_source_root="$root/../kmpy-msteams-cards/tmp/teams.py-2.2.1/packages/cards/src/microsoft_teams"
+pyjwt_source_root="$root/../kmpy-pyjwt/tmp/pyjwt-2.15.1/jwt"
 test_root="$root/tmp/teams.py-2.2.1/packages/apps/tests"
 output_root="$root/src/common/commonTest/kotlin"
 provenance_prefix="upstream-python-test: teams.py v2.2.1 packages/apps/tests/"
@@ -49,9 +50,10 @@ trap 'rm -rf -- "$scratch"' EXIT
     --package-prefix "$package_prefix" \
     --test-package-prefix "$test_package_prefix" \
     --source-root "$source_root" \
-    --extra-source-root "$api_source_root" \
-    --extra-source-root "$common_source_root" \
-    --extra-source-root "$cards_source_root" \
+    --external-root "microsoft_teams:io.github.kotlinmania.msteams=$api_source_root" \
+    --external-root "microsoft_teams:io.github.kotlinmania.msteams=$common_source_root" \
+    --external-root "microsoft_teams:io.github.kotlinmania.msteams=$cards_source_root" \
+    --external-root "jwt:io.github.kotlinmania.pyjwt=$pyjwt_source_root" \
     --test-root "$test_root" \
     --output-root "$scratch" \
     --provenance-prefix "$provenance_prefix" \
