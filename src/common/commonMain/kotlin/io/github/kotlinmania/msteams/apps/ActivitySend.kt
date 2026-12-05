@@ -34,9 +34,9 @@ suspend fun sendOrUpdateActivity(api: ApiClient, activity: ActivityParams, ref: 
     if (!activity.id.isNullOrEmpty() && !(containsPlan)) {
         val activityId: String = checkNotNull(activity.id)
         if (isTargeted) {
-            val payload: ActivityInput = ActivityInput.modelValidate(activity.modelDump())
+            val payload: ActivityInput = ActivityInput.modelValidate(activity.modelDump(byAlias = false) + mapOf("recipient" to null))
             res = scopedApi.conversations.updateTargetedActivity(ref.conversation.id, activityId, payload)
-            return SentActivity.merge(activity, SentActivity.modelValidate(res.modelDump()))
+            return SentActivity.merge(activity, SentActivity.modelValidate(res.modelDump(byAlias = false) + mapOf("activity_params" to activity)))
         }
         res = scopedApi.conversations.updateActivity(ref.conversation.id, activityId, activity)
         return SentActivity.merge(activity, res)

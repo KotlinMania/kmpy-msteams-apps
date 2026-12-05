@@ -41,6 +41,7 @@ modules=(
     apps/state/options.py
     apps/state/turn_state.py
     apps/utils/activity_utils.py
+    apps/utils/html_widget.py
     apps/utils/retry.py
     apps/utils/thread.py
 )
