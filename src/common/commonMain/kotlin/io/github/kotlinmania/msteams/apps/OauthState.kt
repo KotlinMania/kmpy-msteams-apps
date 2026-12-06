@@ -221,12 +221,12 @@ fun readMarkers(state: TurnStateContainer): Map<String, PendingOAuthSignIn> {
             hints[name.lowercase()] = candidate
             continue
         }
-        val unpackloser: List<PendingOAuthSignIn> = (if (candidate.createdAt >= existing.createdAt) listOf(existing, candidate) else listOf(candidate, existing))
-        if (unpackloser.size != 2) {
+        val unpackLoser: List<PendingOAuthSignIn> = (if (candidate.createdAt >= existing.createdAt) listOf(existing, candidate) else listOf(candidate, existing))
+        if (unpackLoser.size != 2) {
             throw IllegalArgumentException("Expected 2 values to unpack")
         }
-        val loser: PendingOAuthSignIn = unpackloser[0]
-        val winner: PendingOAuthSignIn = unpackloser[1]
+        val loser: PendingOAuthSignIn = unpackLoser[0]
+        val winner: PendingOAuthSignIn = unpackLoser[1]
         discardMarker(user, loser.connectionName)
         hints[name.lowercase()] = winner
     }

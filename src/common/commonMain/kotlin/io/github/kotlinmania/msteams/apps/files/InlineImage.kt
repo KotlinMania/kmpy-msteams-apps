@@ -146,11 +146,11 @@ fun inlineImageNaming(baseName: String, format: InlineImageFormat? = null): Inli
     if (!((format != null))) {
         return InlineImageNaming(name = baseName, extension = null, contentType = OCTET_STREAM)
     }
-    val unpackextension: List<String> = INLINE_IMAGE_FORMATS.getValue(format)
-    if (unpackextension.size != 2) {
+    val unpackExtension: List<String> = INLINE_IMAGE_FORMATS.getValue(format)
+    if (unpackExtension.size != 2) {
         throw IllegalArgumentException("Expected 2 values to unpack")
     }
-    val extension: String = unpackextension[0]
-    val contentType: String = unpackextension[1]
+    val extension: String = unpackExtension[0]
+    val contentType: String = unpackExtension[1]
     return InlineImageNaming(name = "$baseName.$extension", extension = extension, contentType = contentType)
 }
