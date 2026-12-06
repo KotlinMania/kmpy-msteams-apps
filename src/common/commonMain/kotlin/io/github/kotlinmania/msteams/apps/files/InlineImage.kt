@@ -23,7 +23,7 @@ private val INLINE_IMAGE_PATH: PyPattern = PyRegex.compile("/v3/attachments/([A-
 
 private val IMG_TAG: PyPattern = PyRegex.compile("<img\\b(?:[^<>\"']|\"[^\"]*\"|'[^']*')*>", (PyRegex.IGNORECASE or PyRegex.ASCII))
 
-private val ATTRIBUTE: Regex = Regex("(?<![A-Za-z0-9_-])([A-Za-z0-9_-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')")
+private val ATTRIBUTE: PyPattern = PyRegex.compile("(?<![A-Za-z0-9_-])([A-Za-z0-9_-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')")
 
 private val IMAGE_CONTENT_TYPE: PyPattern = PyRegex.compile("^image/([A-Za-z0-9_.+-]+)", PyRegex.IGNORECASE)
 
@@ -72,10 +72,10 @@ fun parseInlineImageHints(html: String): Map<String, String> {
     val hints: MutableMap<String, String> = LinkedHashMap()
     for (tag in IMG_TAG.findall(html)) {
         val attributes: MutableMap<String, String> = LinkedHashMap()
-        for (match in ATTRIBUTE.findAll((tag as String)).toList()) {
-            val doubleQuoted: String? = match.groups[2]?.value
-            val singleQuoted: String? = match.groups[3]?.value
-            attributes[checkNotNull(match.groups[1]?.value).lowercase()] = checkNotNull((if (doubleQuoted != null) doubleQuoted else singleQuoted))
+        for (match in ATTRIBUTE.finditer((tag as String))) {
+            val doubleQuoted: String? = match.group(2)
+            val singleQuoted: String? = match.group(3)
+            attributes[checkNotNull(match.group(1)).lowercase()] = checkNotNull((if (doubleQuoted != null) doubleQuoted else singleQuoted))
         }
         val id: String? = attributes["itemid"]
         val scope: String? = attributes["itemscope"]
