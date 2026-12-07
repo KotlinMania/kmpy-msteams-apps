@@ -68,17 +68,11 @@ data class SocketReadyFrame(
             else -> modelExtraBacking[name]
         }
 
-    override fun pySetAttr(
-        name: String,
-        value: Any?,
-    ) {
+    override fun pySetAttr(name: String, value: Any?) {
         modelExtraBacking[name] = value
     }
 
-    override fun modelDump(
-        byAlias: Boolean,
-        excludeNone: Boolean,
-    ): Map<String, Any?> {
+    override fun modelDump(byAlias: Boolean, excludeNone: Boolean): Map<String, Any?> {
         val result = LinkedHashMap<String, Any?>()
         pyPutDump(result, "bot_key", botKey, byAlias, excludeNone)
         pyPutDump(result, "connection_id", connectionId, byAlias, excludeNone)
@@ -95,10 +89,7 @@ data class SocketReadyFrame(
             val (has1, raw1) = pyLookupFieldAliases(data, "connection_id", inboundAliases("connection_id").choices)
             val field1 = if (has1) pyOptionalString(raw1, "connection_id") else null
             val knownKeys =
-                mutableSetOf(
-                    "bot_key",
-                    "connection_id",
-                ).apply {
+                mutableSetOf("bot_key", "connection_id").apply {
                     addAll(inboundAliases("bot_key").choices)
                     addAll(inboundAliases("connection_id").choices)
                 }
@@ -108,11 +99,7 @@ data class SocketReadyFrame(
                     extra[k] = v
                 }
             }
-            val instance =
-                SocketReadyFrame(
-                    botKey = field0,
-                    connectionId = field1,
-                )
+            val instance = SocketReadyFrame(botKey = field0, connectionId = field1)
             if (extra.isNotEmpty()) {
                 instance.putModelExtra(extra)
             }
@@ -182,17 +169,11 @@ data class SocketActivityEnvelope(
             else -> modelExtraBacking[name]
         }
 
-    override fun pySetAttr(
-        name: String,
-        value: Any?,
-    ) {
+    override fun pySetAttr(name: String, value: Any?) {
         modelExtraBacking[name] = value
     }
 
-    override fun modelDump(
-        byAlias: Boolean,
-        excludeNone: Boolean,
-    ): Map<String, Any?> {
+    override fun modelDump(byAlias: Boolean, excludeNone: Boolean): Map<String, Any?> {
         val result = LinkedHashMap<String, Any?>()
         pyPutDump(result, "protocol_version", protocolVersion, byAlias, excludeNone)
         pyPutDump(result, "envelope_id", envelopeId, byAlias, excludeNone)
@@ -233,18 +214,7 @@ data class SocketActivityEnvelope(
             val (has9, raw9) = pyLookupFieldAliases(data, "cv", inboundAliases("cv").choices)
             val field9 = if (has9) pyOptionalString(raw9, "cv") else null
             val knownKeys =
-                mutableSetOf(
-                    "protocol_version",
-                    "envelope_id",
-                    "type",
-                    "ack_required",
-                    "bot_key",
-                    "deadline_ms",
-                    "headers",
-                    "payload",
-                    "activity",
-                    "cv",
-                ).apply {
+                mutableSetOf("protocol_version", "envelope_id", "type", "ack_required", "bot_key", "deadline_ms", "headers", "payload", "activity", "cv").apply {
                     addAll(inboundAliases("protocol_version").choices)
                     addAll(inboundAliases("envelope_id").choices)
                     addAll(inboundAliases("type").choices)
@@ -262,19 +232,7 @@ data class SocketActivityEnvelope(
                     extra[k] = v
                 }
             }
-            val instance =
-                SocketActivityEnvelope(
-                    protocolVersion = field0,
-                    envelopeId = field1,
-                    type = field2,
-                    ackRequired = field3,
-                    botKey = field4,
-                    deadlineMs = field5,
-                    headers = field6,
-                    payload = field7,
-                    activity = field8,
-                    cv = field9,
-                )
+            val instance = SocketActivityEnvelope(protocolVersion = field0, envelopeId = field1, type = field2, ackRequired = field3, botKey = field4, deadlineMs = field5, headers = field6, payload = field7, activity = field8, cv = field9)
             if (extra.isNotEmpty()) {
                 instance.putModelExtra(extra)
             }
@@ -304,10 +262,7 @@ data class ReplyFrame(
      */
     val recvAt: Int? = null,
 ) : PyModelDumpable {
-    override fun modelDump(
-        byAlias: Boolean,
-        excludeNone: Boolean,
-    ): Map<String, Any?> {
+    override fun modelDump(byAlias: Boolean, excludeNone: Boolean): Map<String, Any?> {
         val result = LinkedHashMap<String, Any?>()
         pyPutDump(result, "status", status, byAlias, excludeNone)
         pyPutDump(result, if (byAlias) "protocolVersion" else "protocol_version", protocolVersion, byAlias, excludeNone)
@@ -322,7 +277,9 @@ data class ReplyFrame(
     companion object {
         fun modelValidate(data: Map<String, Any?>): ReplyFrame {
             val (has0, raw0) = pyLookupField(data, "status")
-            if (!has0) throw PyValidationException("Missing required field: status")
+            if (!has0) {
+                throw PyValidationException("Missing required field: status")
+            }
             val field0 = pyRequireInt(raw0, "status")
             val (has1, raw1) = pyLookupField(data, "protocol_version", "protocol_version")
             val field1 = if (has1) pyRequireInt(raw1, "protocol_version") else SOCKET_MODE_PROTOCOL_VERSION
@@ -336,15 +293,7 @@ data class ReplyFrame(
             val field5 = if (has5) pyOptionalInt(raw5, "ts") else null
             val (has6, raw6) = pyLookupField(data, "recv_at", "recv_at")
             val field6 = if (has6) pyOptionalInt(raw6, "recv_at") else null
-            return ReplyFrame(
-                status = field0,
-                protocolVersion = field1,
-                envelopeId = field2,
-                botKey = field3,
-                body = field4,
-                ts = field5,
-                recvAt = field6,
-            )
+            return ReplyFrame(status = field0, protocolVersion = field1, envelopeId = field2, botKey = field3, body = field4, ts = field5, recvAt = field6)
         }
     }
 }

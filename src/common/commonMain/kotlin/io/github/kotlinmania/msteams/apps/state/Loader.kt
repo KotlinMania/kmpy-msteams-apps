@@ -37,7 +37,7 @@ class TurnStateLoader(
 
     init {
         backingOptions = (options ?: StateOptions())
-        val resolved: Storage<String, Any?>? = (if (storage != null) storage else backingOptions.storage)
+        val resolved: Storage<String, Any?>? = (storage ?: backingOptions.storage)
         if (resolved == null) {
             throw IllegalArgumentException("TurnStateLoader requires a Storage backend (pass one explicitly or via StateOptions).")
         }
@@ -199,7 +199,7 @@ fun createStateLoader(state: Any?, fallbackStorage: Storage<String, Any?>): Turn
         return null
     }
     val options: StateOptions = (if (state == true) StateOptions() else (state as StateOptions))
-    val storage: Storage<String, Any?> = (if (options.storage != null) options.storage else fallbackStorage)
+    val storage: Storage<String, Any?> = (options.storage ?: fallbackStorage)
     if (storage is LocalStorage) {
         logger.warning("State is enabled with in-memory storage (LocalStorage): per-turn state is lost on " + "restart and is not shared across instances.")
     }
@@ -207,8 +207,8 @@ fun createStateLoader(state: Any?, fallbackStorage: Storage<String, Any?>): Turn
 }
 
 // py name: _trace_state_operation
-suspend fun <T> traceStateOperation(name: String, operation: suspend () -> T): T {
-    return getTracer().startAsCurrentSpan(name, recordException = false, setStatusOnException = false).pyUse { span ->
+suspend fun <T> traceStateOperation(name: String, operation: suspend () -> T): T =
+    getTracer().startAsCurrentSpan(name, recordException = false, setStatusOnException = false).pyUse { span ->
         try {
             return@pyUse operation()
         } catch (exception: Exception) {
@@ -216,4 +216,3 @@ suspend fun <T> traceStateOperation(name: String, operation: suspend () -> T): T
             throw exception
         }
     }
-}

@@ -235,7 +235,11 @@ fun readMarkers(state: TurnStateContainer): Map<String, PendingOAuthSignIn> {
             user.pop(ssoKey(owner), null)
         }
     }
-    return buildMap { for ((lowered, hint) in hints) put(lowered, (if (lowered in ssoOwners) hint.copy(ssoOffered = true) else hint)) }
+    return buildMap {
+        for ((lowered, hint) in hints) {
+            put(lowered, (if (lowered in ssoOwners) hint.copy(ssoOffered = true) else hint))
+        }
+    }
     // Already discarded while resolving a duplicate.
     // Two keys differing only in case, which we never write but another SDK
     // might. Keep the newer attempt so the choice is deterministic, and drop
@@ -390,7 +394,7 @@ fun enforceCompletedTokenExchangeCap(state: TurnStateContainer, keep: String) {
     }
     fun ageOrder(key: String): List<Any?> {
         val completedAt: Double? = parseCompletedAt(state.conversation.getOrDefault(key))
-        return listOf((if (completedAt != null) completedAt else Double.NEGATIVE_INFINITY), key)
+        return listOf((completedAt ?: Double.NEGATIVE_INFINITY), key)
     }
     for (key in keys.map { item -> item to ageOrder(item) }.sortedWith(compareBy<Pair<String, List<Any?>>>({ it.second[0] as Double }, { it.second[1] as String })).map { it.first }) {
         if (overflow <= 0) {

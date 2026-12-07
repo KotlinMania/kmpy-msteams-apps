@@ -51,17 +51,11 @@ open class PlanReplyChain(
             else -> super.pyGetAttrOrNull(name)
         }
 
-    override fun pySetAttr(
-        name: String,
-        value: Any?,
-    ) {
+    override fun pySetAttr(name: String, value: Any?) {
         super.pySetAttr(name, value)
     }
 
-    override fun modelDump(
-        byAlias: Boolean,
-        excludeNone: Boolean,
-    ): Map<String, Any?> {
+    override fun modelDump(byAlias: Boolean, excludeNone: Boolean): Map<String, Any?> {
         val result = LinkedHashMap<String, Any?>()
         pyPutDump(result, if (byAlias) "chatOrChannelId" else "chat_or_channel_id", chatOrChannelId, byAlias, excludeNone)
         pyPutDump(result, if (byAlias) "replyChainId" else "reply_chain_id", replyChainId, byAlias, excludeNone)
@@ -74,29 +68,23 @@ open class PlanReplyChain(
     companion object {
         fun modelValidate(data: Map<String, Any?>): PlanReplyChain {
             val (has0, raw0) = pyLookupField(data, "chat_or_channel_id", "chatOrChannelId")
-            if (!has0) throw PyValidationException("Missing required field: chat_or_channel_id")
+            if (!has0) {
+                throw PyValidationException("Missing required field: chat_or_channel_id")
+            }
             val field0 = pyRequireString(raw0, "chat_or_channel_id")
             val (has1, raw1) = pyLookupField(data, "reply_chain_id", "replyChainId")
-            if (!has1) throw PyValidationException("Missing required field: reply_chain_id")
+            if (!has1) {
+                throw PyValidationException("Missing required field: reply_chain_id")
+            }
             val field1 = pyRequireString(raw1, "reply_chain_id")
-            val knownKeys =
-                setOf(
-                    "chat_or_channel_id",
-                    "chatOrChannelId",
-                    "reply_chain_id",
-                    "replyChainId",
-                )
+            val knownKeys = setOf("chat_or_channel_id", "chatOrChannelId", "reply_chain_id", "replyChainId")
             val extra = LinkedHashMap<String, Any?>()
             for ((k, v) in data) {
                 if (k !in knownKeys) {
                     extra[k] = v
                 }
             }
-            val instance =
-                PlanReplyChain(
-                    chatOrChannelId = field0,
-                    replyChainId = field1,
-                )
+            val instance = PlanReplyChain(chatOrChannelId = field0, replyChainId = field1)
             if (extra.isNotEmpty()) {
                 instance.putModelExtra(extra)
             }
@@ -158,9 +146,7 @@ open class Plan : CustomBaseModel {
     @Suppress("LateinitUsage")
     private lateinit var backingEvents: EventEmitter<String>
 
-    constructor(
-        options: Map<String, Any?> = emptyMap(),
-    ) : super() {
+    constructor(options: Map<String, Any?> = emptyMap()) : super() {
         val data: Map<String, Any?> = mapOf<String, Any?>("conversation_id" to (options["conversation_id"] as String), "reply_to_id" to (options["reply_to_id"] as String), "reply_chain" to (options["reply_chain"] as? PlanReplyChain))
         for ((kwKey, kwVal) in data) {
             pySetAttr(this, kwKey, kwVal)
@@ -169,12 +155,7 @@ open class Plan : CustomBaseModel {
         backingEvents = EventEmitter<String>()
     }
 
-    private constructor(
-        conversationId: String,
-        replyToId: String,
-        replyChain: PlanReplyChain?,
-        validatedExtra: Pair<Boolean, Map<String, Any?>>,
-    ) : super() {
+    private constructor(conversationId: String, replyToId: String, replyChain: PlanReplyChain?, validatedExtra: Pair<Boolean, Map<String, Any?>>) : super() {
         this.conversationId = conversationId
         this.replyToId = replyToId
         this.replyChain = replyChain
@@ -333,10 +314,7 @@ open class Plan : CustomBaseModel {
             else -> super.pyGetAttrOrNull(name)
         }
 
-    override fun pySetAttr(
-        name: String,
-        value: Any?,
-    ) {
+    override fun pySetAttr(name: String, value: Any?) {
         when (name) {
             "conversation_id", "conversationId" -> conversationId = pyRequireString(value, "conversation_id")
             "reply_to_id", "replyToId" -> replyToId = pyRequireString(value, "reply_to_id")
@@ -345,10 +323,7 @@ open class Plan : CustomBaseModel {
         }
     }
 
-    private fun defaultModelDump(
-        byAlias: Boolean,
-        excludeNone: Boolean,
-    ): MutableMap<String, Any?> {
+    private fun defaultModelDump(byAlias: Boolean, excludeNone: Boolean): MutableMap<String, Any?> {
         val result = LinkedHashMap<String, Any?>()
         pyPutDump(result, if (byAlias) "conversationId" else "conversation_id", conversationId, byAlias, excludeNone)
         pyPutDump(result, if (byAlias) "replyToId" else "reply_to_id", replyToId, byAlias, excludeNone)
@@ -359,43 +334,30 @@ open class Plan : CustomBaseModel {
         return result
     }
 
-    override fun modelDump(
-        byAlias: Boolean,
-        excludeNone: Boolean,
-    ): Map<String, Any?> =
-        serialize(handler = { _ -> defaultModelDump(byAlias, excludeNone) })
+    override fun modelDump(byAlias: Boolean, excludeNone: Boolean): Map<String, Any?> = serialize(handler = { _ -> defaultModelDump(byAlias, excludeNone) })
 
     companion object {
         fun modelValidate(data: Map<String, Any?>): Plan {
             val (has0, raw0) = pyLookupField(data, "conversation_id", "conversationId")
-            if (!has0) throw PyValidationException("Missing required field: conversation_id")
+            if (!has0) {
+                throw PyValidationException("Missing required field: conversation_id")
+            }
             val field0 = pyRequireString(raw0, "conversation_id")
             val (has1, raw1) = pyLookupField(data, "reply_to_id", "replyToId")
-            if (!has1) throw PyValidationException("Missing required field: reply_to_id")
+            if (!has1) {
+                throw PyValidationException("Missing required field: reply_to_id")
+            }
             val field1 = pyRequireString(raw1, "reply_to_id")
             val (has2, raw2) = pyLookupField(data, "reply_chain", "replyChain")
             val field2 = if (has2) pyOptionalModel(raw2, "reply_chain", "PlanReplyChain", PlanReplyChain::modelValidate) else null
-            val knownKeys =
-                setOf(
-                    "conversation_id",
-                    "conversationId",
-                    "reply_to_id",
-                    "replyToId",
-                    "reply_chain",
-                    "replyChain",
-                )
+            val knownKeys = setOf("conversation_id", "conversationId", "reply_to_id", "replyToId", "reply_chain", "replyChain")
             val extra = LinkedHashMap<String, Any?>()
             for ((k, v) in data) {
                 if (k !in knownKeys) {
                     extra[k] = v
                 }
             }
-            return Plan(
-                conversationId = field0,
-                replyToId = field1,
-                replyChain = field2,
-                validatedExtra = extra.isNotEmpty() to extra,
-            )
+            return Plan(conversationId = field0, replyToId = field1, replyChain = field2, validatedExtra = extra.isNotEmpty() to extra)
         }
     }
 }

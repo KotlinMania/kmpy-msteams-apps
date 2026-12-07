@@ -155,7 +155,7 @@ class TurnState(
         fun tryFingerprint(data: Map<String, Any?>): String? {
             var canonical: String = ""
             try {
-                canonical = PyJson.dumps(data, sortKeys = true, compact = true, default = ::pyRepr)
+                canonical = PyJson.dumps(data, sortKeys = true, separators = "," to ":", default = ::pyRepr)
             } catch (_: IllegalArgumentException) {
                 return null
             }

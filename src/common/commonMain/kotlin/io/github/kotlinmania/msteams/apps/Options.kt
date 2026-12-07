@@ -179,7 +179,12 @@ data class InternalAppOptions(
          *     InternalAppOptions with proper defaults and non-nullable required fields
          */
         fun fromTypeddict(options: AppOptions): InternalAppOptions {
-            val kwargs: MutableMap<String, Any?> = buildMap { for ((k, v) in options) if (v != null) put(k, v) }.toMutableMap()
+            val kwargs: MutableMap<String, Any?> =
+                buildMap {
+                    for ((k, v) in options) {
+                        if (v != null) put(k, v)
+                    }
+                }.toMutableMap()
             var dangerouslyAllowUnauthenticatedRequests: Any? = kwargs.remove("dangerously_allow_unauthenticated_requests")
             val skipAuth: Any? = kwargs.remove("skip_auth")
             if (skipAuth != null) {
@@ -205,29 +210,7 @@ data class InternalAppOptions(
         }
 
         @Suppress("UNCHECKED_CAST")
-        fun modelValidate(data: Map<String, Any?>): InternalAppOptions =
-            InternalAppOptions(
-                dangerouslyAllowUnauthenticatedRequests = if (data.containsKey("dangerously_allow_unauthenticated_requests")) data["dangerously_allow_unauthenticated_requests"] as Boolean else false,
-                defaultConnectionName = if (data.containsKey("default_connection_name")) data["default_connection_name"] as String else "graph",
-                fetchUserToken = if (data.containsKey("fetch_user_token")) data["fetch_user_token"] as Boolean else false,
-                plugins = if (data.containsKey("plugins")) data["plugins"] as List<PluginBase> else emptyList(),
-                apiClientSettings = if (data.containsKey("api_client_settings")) data["api_client_settings"] as ApiClientSettings? else null,
-                client = if (data.containsKey("client")) data["client"] else null,
-                clientId = if (data.containsKey("client_id")) data["client_id"] as String? else null,
-                clientSecret = if (data.containsKey("client_secret")) data["client_secret"] as String? else null,
-                tenantId = if (data.containsKey("tenant_id")) data["tenant_id"] as String? else null,
-                applicationIdUri = if (data.containsKey("application_id_uri")) data["application_id_uri"] as String? else null,
-                token = if (data.containsKey("token")) data["token"] else null,
-                managedIdentityClientId = if (data.containsKey("managed_identity_client_id")) data["managed_identity_client_id"] as String? else null,
-                storage = if (data.containsKey("storage")) data["storage"] as Storage<String, Any?>? else null,
-                state = if (data.containsKey("state")) data["state"] else null,
-                serviceUrl = if (data.containsKey("service_url")) data["service_url"] as String? else null,
-                httpServerAdapter = if (data.containsKey("http_server_adapter")) data["http_server_adapter"] as HttpServerAdapter? else null,
-                socketMode = if (data.containsKey("socket_mode")) data["socket_mode"] else null,
-                messagingEndpoint = if (data.containsKey("messaging_endpoint")) data["messaging_endpoint"] as String else "/api/messages",
-                cloud = if (data.containsKey("cloud")) data["cloud"] as CloudEnvironment? else null,
-                telemetry = if (data.containsKey("telemetry")) data["telemetry"] as AppTelemetryOptions? else null,
-            )
+        fun modelValidate(data: Map<String, Any?>): InternalAppOptions = InternalAppOptions(dangerouslyAllowUnauthenticatedRequests = if (data.containsKey("dangerously_allow_unauthenticated_requests")) data["dangerously_allow_unauthenticated_requests"] as Boolean else false, defaultConnectionName = if (data.containsKey("default_connection_name")) data["default_connection_name"] as String else "graph", fetchUserToken = if (data.containsKey("fetch_user_token")) data["fetch_user_token"] as Boolean else false, plugins = if (data.containsKey("plugins")) data["plugins"] as List<PluginBase> else emptyList(), apiClientSettings = if (data.containsKey("api_client_settings")) data["api_client_settings"] as ApiClientSettings? else null, client = if (data.containsKey("client")) data["client"] else null, clientId = if (data.containsKey("client_id")) data["client_id"] as String? else null, clientSecret = if (data.containsKey("client_secret")) data["client_secret"] as String? else null, tenantId = if (data.containsKey("tenant_id")) data["tenant_id"] as String? else null, applicationIdUri = if (data.containsKey("application_id_uri")) data["application_id_uri"] as String? else null, token = if (data.containsKey("token")) data["token"] else null, managedIdentityClientId = if (data.containsKey("managed_identity_client_id")) data["managed_identity_client_id"] as String? else null, storage = if (data.containsKey("storage")) data["storage"] as Storage<String, Any?>? else null, state = if (data.containsKey("state")) data["state"] else null, serviceUrl = if (data.containsKey("service_url")) data["service_url"] as String? else null, httpServerAdapter = if (data.containsKey("http_server_adapter")) data["http_server_adapter"] as HttpServerAdapter? else null, socketMode = if (data.containsKey("socket_mode")) data["socket_mode"] else null, messagingEndpoint = if (data.containsKey("messaging_endpoint")) data["messaging_endpoint"] as String else "/api/messages", cloud = if (data.containsKey("cloud")) data["cloud"] as CloudEnvironment? else null, telemetry = if (data.containsKey("telemetry")) data["telemetry"] as AppTelemetryOptions? else null)
     }
 }
 

@@ -53,17 +53,11 @@ data class CoreActivity(
             else -> modelExtraBacking[name]
         }
 
-    override fun pySetAttr(
-        name: String,
-        value: Any?,
-    ) {
+    override fun pySetAttr(name: String, value: Any?) {
         modelExtraBacking[name] = value
     }
 
-    override fun modelDump(
-        byAlias: Boolean,
-        excludeNone: Boolean,
-    ): Map<String, Any?> {
+    override fun modelDump(byAlias: Boolean, excludeNone: Boolean): Map<String, Any?> {
         val result = LinkedHashMap<String, Any?>()
         pyPutDump(result, "service_url", serviceUrl, byAlias, excludeNone)
         pyPutDump(result, "id", id, byAlias, excludeNone)
@@ -82,24 +76,14 @@ data class CoreActivity(
             val field1 = if (has1) pyOptionalString(raw1, "id") else null
             val (has2, raw2) = pyLookupField(data, "type")
             val field2 = if (has2) pyOptionalString(raw2, "type") else null
-            val knownKeys =
-                setOf(
-                    "service_url",
-                    "id",
-                    "type",
-                )
+            val knownKeys = setOf("service_url", "id", "type")
             val extra = LinkedHashMap<String, Any?>()
             for ((k, v) in data) {
                 if (k !in knownKeys) {
                     extra[k] = v
                 }
             }
-            val instance =
-                CoreActivity(
-                    serviceUrl = field0,
-                    id = field1,
-                    type = field2,
-                )
+            val instance = CoreActivity(serviceUrl = field0, id = field1, type = field2)
             if (extra.isNotEmpty()) {
                 instance.putModelExtra(extra)
             }

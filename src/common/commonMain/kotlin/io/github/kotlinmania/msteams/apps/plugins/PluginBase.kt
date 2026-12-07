@@ -12,35 +12,42 @@ open class PluginBase {
     /**
      * Lifecycle method called by the App when the plugin is initialized.
      */
-    open suspend fun onInit() {}
+    open suspend fun onInit() {
+    }
 
     /**
      * Lifecycle method called by the App when the plugin is started.
      */
-    open suspend fun onStart(event: PluginStartEvent) {}
+    open suspend fun onStart(event: PluginStartEvent) {
+    }
 
     /**
      * Lifecycle method called by the App once during shutdown.
      */
-    open suspend fun onStop() {}
+    open suspend fun onStop() {
+    }
 
     /**
      * Called by the App when an error occurs.
      */
-    open suspend fun onError(event: PluginErrorEvent) {}
+    open suspend fun onError(event: PluginErrorEvent) {
+    }
 
     /**
      * Called by the App when an activity is received.
      */
-    open suspend fun onActivity(event: PluginActivityEvent) {}
+    open suspend fun onActivity(event: PluginActivityEvent) {
+    }
 
     /**
      * Called by the App when an activity is sent
      */
-    open suspend fun onActivitySent(event: PluginActivitySentEvent) {}
+    open suspend fun onActivitySent(event: PluginActivitySentEvent) {
+    }
 
     /**
      * Called by the App when an activity response is sent.
      */
-    open suspend fun onActivityResponse(event: PluginActivityResponseEvent) {}
+    open suspend fun onActivityResponse(event: PluginActivityResponseEvent) {
+    }
 }

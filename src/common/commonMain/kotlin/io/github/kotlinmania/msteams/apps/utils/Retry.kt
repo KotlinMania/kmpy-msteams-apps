@@ -98,7 +98,7 @@ suspend fun <T> retry(factory: suspend () -> T, options: RetryOptions? = null, n
                 val exponentialDelay: Double = baseDelay * (2.toDouble().pow((attemptNumber - 1)))
                 val cappedDelay: Double = minOf(exponentialDelay, maxDelay)
                 val jitteredDelay: Double = applyJitter(cappedDelay, jitterType, previousDelay)
-                logger.debug("Delaying ${(kotlin.math.round((jitteredDelay) * 100).toLong()).let { s -> (if (s < 0L) "-" else "") + ((if (s < 0L) -s else s).let { m -> "${m / 100}." + "${m % 100}".padStart(2, '0') }) }}s before retry (attempt $attemptNumber)...")
+                logger.debug("Delaying ${(kotlin.math.round((jitteredDelay) * 100L).toLong()).let { s -> (if (s < 0L) "-" else "") + ((if (s < 0L) -s else s).let { m -> "${m / 100L}." + "${m % 100L}".padStart(2, '0') }) }}s before retry (attempt $attemptNumber)...")
                 PyAsyncio.sleep(jitteredDelay)
                 logger.debug("Retrying...")
                 return retry(factory, RetryOptions(maxAttempts = maxAttempts - 1, delay = baseDelay, maxDelay = maxDelay, jitterType = jitterType, previousDelay = jitteredDelay, attemptNumber = attemptNumber + 1), nonRetryable = nonRetryable)

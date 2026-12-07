@@ -90,7 +90,7 @@ fun assertSecureUrl(url: String, purpose: String, websocketAllowed: Boolean = fa
     var parsed: PyParsedUrl? = null
     try {
         parsed = PyUrl.urlsplit(url)
-        (parsed.port).let { }
+        (parsed.port).let {}
     } catch (error: IllegalArgumentException) {
         throw IllegalArgumentException("Socket Mode $purpose URL is not a valid URL: $url")
     }
@@ -227,9 +227,7 @@ suspend fun negotiateSignalr(hubUrl: String, accessToken: String, httpClient: Py
             logger.debug("SignalR negotiate hop %d requesting %s", hop, safeUrl(negotiateUrl))
             @Suppress("LateinitUsage")
             lateinit var response: PyHttpResponse
-            pyAsyncWithTimeout(timeout) {
-                response = client.request("POST", negotiateUrl, headers = mapOf("Authorization" to "Bearer $currentToken"))
-            }
+            pyAsyncWithTimeout(timeout) { response = client.request("POST", negotiateUrl, headers = mapOf("Authorization" to "Bearer $currentToken")) }
             if (!(response.isSuccess)) {
                 val retryAfter: Double? = parseRetryAfter(response.headers)
                 logger.warning("SignalR negotiate failed: HTTP %d (retry_after=%s)", response.statusCode, retryAfter)

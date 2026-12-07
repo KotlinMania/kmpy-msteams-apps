@@ -113,7 +113,7 @@ fun buildHtmlWidgetMarkdown(payload: HtmlWidgetPayload, options: HtmlWidgetMarkd
     val securityPolicy: HtmlWidgetSecurityPolicy = (payload.securityPolicy ?: HtmlWidgetSecurityPolicy.modelValidate(DEFAULT_SECURITY_POLICY.modelDump()))
     val resolvedPayload: HtmlWidgetPayload = HtmlWidgetPayload.modelValidate(payload.modelDump(byAlias = false) + mapOf("security_policy" to securityPolicy))
     val payloadJson: Map<String, Any?> = resolvedPayload.modelDump(byAlias = true, excludeNone = true)
-    val jsonStr: String = PyJson.dumps(payloadJson, compact = true)
+    val jsonStr: String = PyJson.dumps(payloadJson, separators = "," to ":")
     val parts: MutableList<String> = mutableListOf()
     if (!opts.before.isNullOrEmpty()) {
         parts.addAll(listOf(checkNotNull(opts.before), ""))

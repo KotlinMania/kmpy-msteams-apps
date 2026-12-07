@@ -75,7 +75,7 @@ fun parseInlineImageHints(html: String): Map<String, String> {
         for (match in ATTRIBUTE.finditer((tag as String))) {
             val doubleQuoted: String? = match.group(2)
             val singleQuoted: String? = match.group(3)
-            attributes[checkNotNull(match.group(1)).lowercase()] = checkNotNull((if (doubleQuoted != null) doubleQuoted else singleQuoted))
+            attributes[checkNotNull(match.group(1)).lowercase()] = checkNotNull((doubleQuoted ?: singleQuoted))
         }
         val id: String? = attributes["itemid"]
         val scope: String? = attributes["itemscope"]

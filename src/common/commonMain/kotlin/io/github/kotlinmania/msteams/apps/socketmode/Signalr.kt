@@ -46,7 +46,7 @@ data class SignalRInvocation(
 /**
  * Serialize one frame, compactly, with the record separator appended.
  */
-fun encodeHubMessage(message: Map<String, Any?>): String = PyJson.dumps(message, compact = true) + RECORD_SEPARATOR
+fun encodeHubMessage(message: Map<String, Any?>): String = PyJson.dumps(message, separators = "," to ":") + RECORD_SEPARATOR
 
 /**
  * Parse every frame in one received chunk.
