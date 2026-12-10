@@ -17,7 +17,7 @@ package io.github.kotlinmania.msteams.apps.socketmode
 
 import io.github.kotlinmania.kmpy.lang.PyJson
 import io.github.kotlinmania.kmpy.lang.PyJsonDecodeError
-import io.github.kotlinmania.kmpy.lang.pyRequireMap
+import io.github.kotlinmania.pydantic.pyRequireMap
 
 val RECORD_SEPARATOR: String = "\u001E"
 

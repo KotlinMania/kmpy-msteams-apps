@@ -5,17 +5,17 @@ package io.github.kotlinmania.msteams.apps.events
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
-import io.github.kotlinmania.kmpy.lang.PyModelDumpable
 import io.github.kotlinmania.kmpy.lang.PyMutableAttrs
-import io.github.kotlinmania.kmpy.lang.pyLookupField
-import io.github.kotlinmania.kmpy.lang.pyOptionalString
-import io.github.kotlinmania.kmpy.lang.pyPutDump
 import io.github.kotlinmania.msteams.api.activities.SentActivity
 import io.github.kotlinmania.msteams.api.auth.TokenProtocol
 import io.github.kotlinmania.msteams.api.models.Activity
 import io.github.kotlinmania.msteams.api.models.InvokeResponse
 import io.github.kotlinmania.msteams.api.models.conversation.ConversationReference
 import io.github.kotlinmania.msteams.api.models.token.TokenResponse
+import io.github.kotlinmania.pydantic.PyModelDumpable
+import io.github.kotlinmania.pydantic.pyLookupField
+import io.github.kotlinmania.pydantic.pyOptionalString
+import io.github.kotlinmania.pydantic.pyPutDump
 
 /**
  * Core activity fields that all transports need to know about.

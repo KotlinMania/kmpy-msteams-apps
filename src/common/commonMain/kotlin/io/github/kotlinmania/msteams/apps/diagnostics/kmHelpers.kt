@@ -5,18 +5,18 @@ package io.github.kotlinmania.msteams.apps.diagnostics
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
+import io.github.kotlinmania.httpx2.HTTPStatusError
 import io.github.kotlinmania.kmpy.lang.PyContextManager
-import io.github.kotlinmania.kmpy.lang.PyHttpStatusError
-import io.github.kotlinmania.kmpy.lang.PyOtelCounter
-import io.github.kotlinmania.kmpy.lang.PyOtelHistogram
-import io.github.kotlinmania.kmpy.lang.PyOtelMeter
-import io.github.kotlinmania.kmpy.lang.PyOtelMetrics
-import io.github.kotlinmania.kmpy.lang.PyOtelSpan
-import io.github.kotlinmania.kmpy.lang.PyOtelStatus
-import io.github.kotlinmania.kmpy.lang.PyOtelStatusCode
-import io.github.kotlinmania.kmpy.lang.PyOtelTrace
-import io.github.kotlinmania.kmpy.lang.PyOtelTracer
 import io.github.kotlinmania.kmpy.lang.PyTime
+import io.github.kotlinmania.opentelemetryapi.PyOtelCounter
+import io.github.kotlinmania.opentelemetryapi.PyOtelHistogram
+import io.github.kotlinmania.opentelemetryapi.PyOtelMeter
+import io.github.kotlinmania.opentelemetryapi.PyOtelMetrics
+import io.github.kotlinmania.opentelemetryapi.PyOtelSpan
+import io.github.kotlinmania.opentelemetryapi.PyOtelStatus
+import io.github.kotlinmania.opentelemetryapi.PyOtelStatusCode
+import io.github.kotlinmania.opentelemetryapi.PyOtelTrace
+import io.github.kotlinmania.opentelemetryapi.PyOtelTracer
 
 data class OAuthOperationTelemetry(
     var result: String = APP_OAUTH_RESULTS.failure,
@@ -169,7 +169,7 @@ fun traceOauthOperation(connectionName: String, operation: String): PyContextMan
                 if (exception != null) {
                     when (exception) {
                         is Exception -> {
-                            val errorType: String = ((if (exception is PyHttpStatusError) APP_OAUTH_ERROR_TYPES.httpError else APP_OAUTH_ERROR_TYPES.exception))
+                            val errorType: String = ((if (exception is HTTPStatusError) APP_OAUTH_ERROR_TYPES.httpError else APP_OAUTH_ERROR_TYPES.exception))
                             checkNotNull(backingSpan).setAttribute(APP_ATTRIBUTE_NAMES.oauthErrorType, errorType)
                             recordException(checkNotNull(backingSpan), exception)
                             recordOauthError(connectionName, operation, errorType)

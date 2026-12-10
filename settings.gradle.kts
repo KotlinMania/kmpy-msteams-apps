@@ -157,3 +157,30 @@ if (localTeamsApi.resolve("settings.gradle.kts").isFile) {
         }
     }
 }
+
+val localHttpx2 = settingsDir.resolve("../kmpy-httpx2")
+if (localHttpx2.resolve("settings.gradle.kts").isFile) {
+    includeBuild(localHttpx2) {
+        dependencySubstitution {
+            substitute(module("io.github.kotlinmania:kmpy-httpx2")).using(project(":"))
+        }
+    }
+}
+
+val localPydantic = settingsDir.resolve("../kmpy-pydantic")
+if (localPydantic.resolve("settings.gradle.kts").isFile) {
+    includeBuild(localPydantic) {
+        dependencySubstitution {
+            substitute(module("io.github.kotlinmania:kmpy-pydantic")).using(project(":"))
+        }
+    }
+}
+
+val localOpentelemetryApi = settingsDir.resolve("../kmpy-opentelemetry-api")
+if (localOpentelemetryApi.resolve("settings.gradle.kts").isFile) {
+    includeBuild(localOpentelemetryApi) {
+        dependencySubstitution {
+            substitute(module("io.github.kotlinmania:kmpy-opentelemetry-api")).using(project(":"))
+        }
+    }
+}

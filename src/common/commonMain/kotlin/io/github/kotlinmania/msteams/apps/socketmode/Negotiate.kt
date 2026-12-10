@@ -17,11 +17,11 @@ package io.github.kotlinmania.msteams.apps.socketmode
 // used or a token is attached to it, so a downgraded or redirected endpoint cannot be
 // handed a bearer token over cleartext.
 
+import io.github.kotlinmania.httpx2.AsyncClient
+import io.github.kotlinmania.httpx2.Headers
+import io.github.kotlinmania.httpx2.Response
 import io.github.kotlinmania.kmpy.lang.PyDatetime
 import io.github.kotlinmania.kmpy.lang.PyEmailUtils
-import io.github.kotlinmania.kmpy.lang.PyHttpAsyncClient
-import io.github.kotlinmania.kmpy.lang.PyHttpHeaders
-import io.github.kotlinmania.kmpy.lang.PyHttpResponse
 import io.github.kotlinmania.kmpy.lang.PyIpAddress
 import io.github.kotlinmania.kmpy.lang.PyLogger
 import io.github.kotlinmania.kmpy.lang.PyLogging
@@ -31,9 +31,9 @@ import io.github.kotlinmania.kmpy.lang.PyTimezone
 import io.github.kotlinmania.kmpy.lang.PyUrl
 import io.github.kotlinmania.kmpy.lang.pyAsyncWithTimeout
 import io.github.kotlinmania.kmpy.lang.pyRSplit
-import io.github.kotlinmania.kmpy.lang.pyRequireMap
 import io.github.kotlinmania.kmpy.lang.pyToDouble
 import io.github.kotlinmania.kmpy.lang.pyTruth
+import io.github.kotlinmania.pydantic.pyRequireMap
 
 val logger: PyLogger = PyLogging.getLogger("apps.socket_mode.negotiate")
 
@@ -149,18 +149,18 @@ fun safeUrl(url: String): String {
  * Returns the regional SignalR URL, a connection token, and how long that token is good
  * for; the caller uses the lifetime to swap the connection before it expires.
  */
-suspend fun negotiateService(negotiateUrl: String, getBotToken: suspend () -> String, httpClient: PyHttpAsyncClient? = null, timeout: Double = DEFAULT_NEGOTIATE_TIMEOUT, getConnectionIdToReplace: (() -> String?)? = null): NegotiateResult {
+suspend fun negotiateService(negotiateUrl: String, getBotToken: suspend () -> String, httpClient: AsyncClient? = null, timeout: Double = DEFAULT_NEGOTIATE_TIMEOUT, getConnectionIdToReplace: (suspend () -> String?)? = null): NegotiateResult {
     val token: String = getBotToken()
     if (!(token.isNotEmpty())) {
         throw NegotiateError("Socket Mode negotiate has no bot token; configure application credentials or a token provider")
     }
     assertSecureUrl(negotiateUrl, purpose = "negotiate")
     val ownsClient: Boolean = httpClient == null
-    val client: PyHttpAsyncClient = (httpClient ?: PyHttpAsyncClient())
+    val client: AsyncClient = (httpClient ?: AsyncClient())
     try {
         logger.debug("Socket Mode service negotiate requesting %s", safeUrl(negotiateUrl))
         @Suppress("LateinitUsage")
-        lateinit var response: PyHttpResponse
+        lateinit var response: Response
         pyAsyncWithTimeout(timeout) {
             val headers: MutableMap<String, String> = mutableMapOf("Authorization" to "Bearer $token")
             val connectionIdToReplace: String? = ((if (getConnectionIdToReplace != null) getConnectionIdToReplace() else null))
@@ -208,13 +208,13 @@ suspend fun negotiateService(negotiateUrl: String, getBotToken: suspend () -> St
  * redirects up to :data:`MAX_SIGNALR_NEGOTIATE_REDIRECTS`, adopting the new token each
  * hop, and short-circuits when the URL is already a WebSocket address.
  */
-suspend fun negotiateSignalr(hubUrl: String, accessToken: String, httpClient: PyHttpAsyncClient? = null, timeout: Double = DEFAULT_NEGOTIATE_TIMEOUT): SignalREndpoint {
+suspend fun negotiateSignalr(hubUrl: String, accessToken: String, httpClient: AsyncClient? = null, timeout: Double = DEFAULT_NEGOTIATE_TIMEOUT): SignalREndpoint {
     assertSecureUrl(hubUrl, purpose = "negotiated SignalR", websocketAllowed = true)
     if (PyUrl.urlsplit(hubUrl).scheme in setOf("ws", "wss")) {
         return SignalREndpoint(url = withQuery(hubUrl, mapOf("access_token" to accessToken)), accessToken = accessToken)
     }
     val ownsClient: Boolean = httpClient == null
-    val client: PyHttpAsyncClient = (httpClient ?: PyHttpAsyncClient())
+    val client: AsyncClient = (httpClient ?: AsyncClient())
     var currentUrl: String = hubUrl
     var currentToken: String = accessToken
     try {
@@ -226,7 +226,7 @@ suspend fun negotiateSignalr(hubUrl: String, accessToken: String, httpClient: Py
             val negotiateUrl: String = signalrNegotiateUrl(currentUrl)
             logger.debug("SignalR negotiate hop %d requesting %s", hop, safeUrl(negotiateUrl))
             @Suppress("LateinitUsage")
-            lateinit var response: PyHttpResponse
+            lateinit var response: Response
             pyAsyncWithTimeout(timeout) { response = client.request("POST", negotiateUrl, headers = mapOf("Authorization" to "Bearer $currentToken")) }
             if (!(response.isSuccess)) {
                 val retryAfter: Double? = parseRetryAfter(response.headers)
@@ -275,7 +275,7 @@ suspend fun negotiateSignalr(hubUrl: String, accessToken: String, httpClient: Py
  * The key type needs no check: JSON object keys are strings by definition, so the decoder
  * cannot produce anything else.
  */
-fun responseObject(response: PyHttpResponse, operation: String): Map<String, Any?> {
+fun responseObject(response: Response, operation: String): Map<String, Any?> {
     var payload: Any? = null
     try {
         payload = response.json()
@@ -339,7 +339,7 @@ fun requireTextWebsocket(value: Any?) {
 }
 
 // py name: _parse_retry_after
-fun parseRetryAfter(headers: PyHttpHeaders): Double? {
+fun parseRetryAfter(headers: Headers): Double? {
     val raw: String? = headers["retry-after"]
     if (!(!raw.isNullOrEmpty())) {
         return null

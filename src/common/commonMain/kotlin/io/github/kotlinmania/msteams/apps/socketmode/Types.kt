@@ -5,21 +5,21 @@ package io.github.kotlinmania.msteams.apps.socketmode
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
-import io.github.kotlinmania.kmpy.lang.PyAliasChoices
 import io.github.kotlinmania.kmpy.lang.PyAsyncEvent
-import io.github.kotlinmania.kmpy.lang.PyModelDumpable
 import io.github.kotlinmania.kmpy.lang.PyMutableAttrs
-import io.github.kotlinmania.kmpy.lang.PyValidationException
-import io.github.kotlinmania.kmpy.lang.PyValueEnum
-import io.github.kotlinmania.kmpy.lang.pyLookupField
-import io.github.kotlinmania.kmpy.lang.pyLookupFieldAliases
-import io.github.kotlinmania.kmpy.lang.pyOptionalBool
-import io.github.kotlinmania.kmpy.lang.pyOptionalInt
-import io.github.kotlinmania.kmpy.lang.pyOptionalString
-import io.github.kotlinmania.kmpy.lang.pyPutDump
-import io.github.kotlinmania.kmpy.lang.pyRequireInt
-import io.github.kotlinmania.kmpy.lang.pyToCamel
-import io.github.kotlinmania.kmpy.lang.pyToPascal
+import io.github.kotlinmania.pydantic.PyAliasChoices
+import io.github.kotlinmania.pydantic.PyModelDumpable
+import io.github.kotlinmania.pydantic.PyValidationException
+import io.github.kotlinmania.pydantic.PyValueEnum
+import io.github.kotlinmania.pydantic.pyLookupField
+import io.github.kotlinmania.pydantic.pyLookupFieldAliases
+import io.github.kotlinmania.pydantic.pyOptionalBool
+import io.github.kotlinmania.pydantic.pyOptionalInt
+import io.github.kotlinmania.pydantic.pyOptionalString
+import io.github.kotlinmania.pydantic.pyPutDump
+import io.github.kotlinmania.pydantic.pyRequireInt
+import io.github.kotlinmania.pydantic.pyToCamel
+import io.github.kotlinmania.pydantic.pyToPascal
 
 val SOCKET_MODE_PROTOCOL_VERSION: Int = 1
 
@@ -314,7 +314,7 @@ data class SocketConnectionHandlers(
     /**
      * Resolved just before service negotiate, after acquiring the bot token.
      */
-    val getConnectionIdToReplace: (() -> String?)? = null,
+    val getConnectionIdToReplace: (suspend () -> String?)? = null,
 )
 
 /**

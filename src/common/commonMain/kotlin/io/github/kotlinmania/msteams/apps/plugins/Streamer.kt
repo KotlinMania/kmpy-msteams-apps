@@ -5,10 +5,9 @@ package io.github.kotlinmania.msteams.apps.plugins
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
+import io.github.kotlinmania.httpx2.Request
+import io.github.kotlinmania.httpx2.Response
 import io.github.kotlinmania.kmpy.lang.PyDeprecationWarning
-import io.github.kotlinmania.kmpy.lang.PyHttpRequest
-import io.github.kotlinmania.kmpy.lang.PyHttpResponse
-import io.github.kotlinmania.kmpy.lang.PyHttpStatusError
 import io.github.kotlinmania.kmpy.lang.PyWarnings
 import io.github.kotlinmania.msteams.api.activities.SentActivity
 import io.github.kotlinmania.msteams.api.models.TextFormat
@@ -65,9 +64,10 @@ open class StreamNotAllowedError(
  */
 open class PlanConflictStreamError(
     message: String,
-    request: PyHttpRequest,
-    response: PyHttpResponse,
-) : PyHttpStatusError(message, request, response)
+    val request: Request,
+    val response: Response,
+    cause: Throwable? = null,
+) : TerminalStreamError(message, cause)
 
 /**
  * Component that can send streamed chunks of an activity.

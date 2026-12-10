@@ -13,17 +13,17 @@ import io.github.kotlinmania.kmpy.lang.PyPattern
 import io.github.kotlinmania.kmpy.lang.PyRegex
 import io.github.kotlinmania.kmpy.lang.PyRegexMatch
 import io.github.kotlinmania.kmpy.lang.PyUrl
-import io.github.kotlinmania.kmpy.lang.PyValidationException
 import io.github.kotlinmania.kmpy.lang.PyWarnings
 import io.github.kotlinmania.kmpy.lang.pyFind
 import io.github.kotlinmania.kmpy.lang.pyGetAttr
 import io.github.kotlinmania.kmpy.lang.pyIsSpace
-import io.github.kotlinmania.kmpy.lang.pyRequireMap
 import io.github.kotlinmania.msteams.api.activities.message.MessageActivityInput
 import io.github.kotlinmania.msteams.api.models.htmlwidget.HtmlWidgetPayload
 import io.github.kotlinmania.msteams.api.models.htmlwidget.HtmlWidgetSecurityPolicy
 import io.github.kotlinmania.msteams.api.models.htmlwidget.McpUiUpdateModelContextRequest
 import io.github.kotlinmania.msteams.common.ExperimentalWarning
+import io.github.kotlinmania.pydantic.PyValidationException
+import io.github.kotlinmania.pydantic.pyRequireMap
 // Default security policy applied when none is specified.
 
 val DEFAULT_SECURITY_POLICY: HtmlWidgetSecurityPolicy = HtmlWidgetSecurityPolicy(connectDomains = mutableListOf(), resourceDomains = listOf("'self'", "data:"), frameDomains = mutableListOf(), baseUriDomains = mutableListOf())

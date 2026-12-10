@@ -13,8 +13,8 @@ package io.github.kotlinmania.msteams.apps.socketmode
 // envelope as invoke versus one-way.
 
 import io.github.kotlinmania.kmpy.lang.PyTime
-import io.github.kotlinmania.kmpy.lang.PyValidationException
-import io.github.kotlinmania.kmpy.lang.pyRequireMap
+import io.github.kotlinmania.pydantic.PyValidationException
+import io.github.kotlinmania.pydantic.pyRequireMap
 
 /**
  * An inbound frame did not match the Socket Mode envelope contract.

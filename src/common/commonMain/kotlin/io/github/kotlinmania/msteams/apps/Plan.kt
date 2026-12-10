@@ -7,12 +7,7 @@ package io.github.kotlinmania.msteams.apps
 
 import io.github.kotlinmania.kmpy.lang.PyLogger
 import io.github.kotlinmania.kmpy.lang.PyLogging
-import io.github.kotlinmania.kmpy.lang.PyValidationException
 import io.github.kotlinmania.kmpy.lang.PyWarnings
-import io.github.kotlinmania.kmpy.lang.pyLookupField
-import io.github.kotlinmania.kmpy.lang.pyOptionalModel
-import io.github.kotlinmania.kmpy.lang.pyPutDump
-import io.github.kotlinmania.kmpy.lang.pyRequireString
 import io.github.kotlinmania.kmpy.lang.pySetAttr
 import io.github.kotlinmania.msteams.api.activities.SentActivity
 import io.github.kotlinmania.msteams.api.activities.TypingActivityInput
@@ -26,6 +21,11 @@ import io.github.kotlinmania.msteams.api.models.entity.PlanType
 import io.github.kotlinmania.msteams.api.models.entity.Step
 import io.github.kotlinmania.msteams.common.ExperimentalWarning
 import io.github.kotlinmania.msteams.common.events.EventEmitter
+import io.github.kotlinmania.pydantic.PyValidationException
+import io.github.kotlinmania.pydantic.pyLookupField
+import io.github.kotlinmania.pydantic.pyOptionalModel
+import io.github.kotlinmania.pydantic.pyPutDump
+import io.github.kotlinmania.pydantic.pyRequireString
 
 private val logger: PyLogger = PyLogging.getLogger("apps.plan")
 
@@ -55,7 +55,7 @@ open class PlanReplyChain(
         super.pySetAttr(name, value)
     }
 
-    override fun modelDump(byAlias: Boolean, excludeNone: Boolean): Map<String, Any?> {
+    override fun modelDumpFields(byAlias: Boolean, excludeNone: Boolean): Map<String, Any?> {
         val result = LinkedHashMap<String, Any?>()
         pyPutDump(result, if (byAlias) "chatOrChannelId" else "chat_or_channel_id", chatOrChannelId, byAlias, excludeNone)
         pyPutDump(result, if (byAlias) "replyChainId" else "reply_chain_id", replyChainId, byAlias, excludeNone)
@@ -334,7 +334,7 @@ open class Plan : CustomBaseModel {
         return result
     }
 
-    override fun modelDump(byAlias: Boolean, excludeNone: Boolean): Map<String, Any?> = serialize(handler = { _ -> defaultModelDump(byAlias, excludeNone) })
+    override fun modelDumpFields(byAlias: Boolean, excludeNone: Boolean): Map<String, Any?> = serialize(handler = { _ -> defaultModelDump(byAlias, excludeNone) })
 
     companion object {
         fun modelValidate(data: Map<String, Any?>): Plan {

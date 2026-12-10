@@ -9,7 +9,6 @@ import io.github.kotlinmania.kmpy.lang.PyJson
 import io.github.kotlinmania.kmpy.lang.PyLogger
 import io.github.kotlinmania.kmpy.lang.PyLogging
 import io.github.kotlinmania.kmpy.lang.pyAwait
-import io.github.kotlinmania.kmpy.lang.pyRequireMap
 import io.github.kotlinmania.kmpy.lang.pyTruth
 import io.github.kotlinmania.kmpy.lang.pyUrlQuote
 import io.github.kotlinmania.kmpy.lang.pyUse
@@ -18,6 +17,7 @@ import io.github.kotlinmania.msteams.apps.diagnostics.getTracer
 import io.github.kotlinmania.msteams.apps.diagnostics.recordException
 import io.github.kotlinmania.msteams.common.storage.LocalStorage
 import io.github.kotlinmania.msteams.common.storage.Storage
+import io.github.kotlinmania.pydantic.pyRequireMap
 
 val logger: PyLogger = PyLogging.getLogger("apps.state.loader")
 
