@@ -9,11 +9,14 @@ import io.github.kotlinmania.kmpy.lang.PyTime
 import io.github.kotlinmania.msteams.api.auth.ClientCredentials
 import io.github.kotlinmania.msteams.api.models.InvokeResponse
 import io.github.kotlinmania.msteams.apps.auth.InboundActivityTokenValidator
+import io.github.kotlinmania.msteams.apps.events.CoreActivity
 import io.github.kotlinmania.msteams.apps.http.FastAPIAdapter
 import io.github.kotlinmania.msteams.apps.http.HttpServer
+import io.github.kotlinmania.msteams.apps.socketmode.ReplyFrame
 import io.github.kotlinmania.msteams.apps.socketmode.SocketActivityEnvelope
 import io.github.kotlinmania.msteams.apps.socketmode.SocketModeAdapter
 import io.github.kotlinmania.msteams.apps.socketmode.SocketModeOptions
+import io.github.kotlinmania.msteams.apps.socketmode.buildReplyFrame
 import io.github.kotlinmania.msteams.common.http.Client
 import io.github.kotlinmania.msteams.common.http.ClientOptions
 import io.github.kotlinmania.pyjwt.encode
@@ -291,5 +294,197 @@ class TeamsAppsTest {
             assertNotNull(replyFrame)
             assertEquals(200, replyFrame.status)
             assertEquals("env-42", replyFrame.envelopeId)
+            assertTrue((replyFrame.ts ?: 0L) > Int.MAX_VALUE.toLong(), "ReplyFrame.ts must be epoch ms (> Int.MAX_VALUE)")
+            assertTrue((replyFrame.recvAt ?: 0L) > Int.MAX_VALUE.toLong(), "ReplyFrame.recvAt must be epoch ms (> Int.MAX_VALUE)")
         }
+
+    @Test
+    fun testHttpStreamFinalCloseUsesPostCreateActivity() =
+        runTest {
+            val requests = mutableListOf<Triple<String, String, Map<*, *>?>>()
+            var counter = 0
+            val transport =
+                MockTransport { req: Request ->
+                    val parsed =
+                        if (req.content.isNotEmpty()) {
+                            PyJson.loads(req.content.decodeToString()) as? Map<*, *>
+                        } else {
+                            null
+                        }
+                    requests.add(Triple(req.method, req.url.path, parsed))
+                    counter += 1
+                    Response(201, json = mapOf("id" to "stream-act-$counter"), request = req)
+                }
+
+            val adapter = FastAPIAdapter()
+            val mockAsyncClient = AsyncClient(transport = transport)
+            val app =
+                App(
+                    httpServerAdapter = adapter,
+                    client = Client(options = ClientOptions(), http = mockAsyncClient),
+                    dangerouslyAllowUnauthenticatedRequests = true,
+                    tokenHttpClient = mockAsyncClient,
+                )
+
+            app.onMessagePattern(Regex("^stream$")) { ctx ->
+                val httpStream = ctx.stream as HttpStream
+                httpStream.update("Thinking...")
+                httpStream.flush()
+                httpStream.emit("Hello ")
+                httpStream.flush()
+                httpStream.emit("world!")
+            }
+
+            app.initialize()
+
+            val resp =
+                adapter.dispatch(
+                    "POST",
+                    "/api/messages",
+                    mapOf("headers" to emptyMap<String, String>(), "body" to sampleMessageActivity(text = "stream")),
+                )
+            assertEquals(200, resp["status"])
+            assertTrue(requests.isNotEmpty(), "Expected outbound stream POST requests")
+            assertTrue(requests.all { it.first == "POST" }, "All streaminfo requests must use POST createActivity, got $requests")
+
+            val finalBody = requests.last().third
+            assertNotNull(finalBody)
+            assertEquals("message", finalBody["type"])
+            assertEquals("Hello world!", finalBody["text"])
+            val entities = finalBody["entities"] as? List<*>
+            assertNotNull(entities)
+            val streamEntity = entities.filterIsInstance<Map<*, *>>().firstOrNull { it["type"] == "streaminfo" }
+            assertNotNull(streamEntity, "Final streamed message must include streaminfo entity")
+            assertEquals("final", streamEntity["streamType"])
+            assertEquals("stream-act-1", streamEntity["streamId"])
+        }
+
+    @Test
+    fun testRemoteFunctionAuthUsesTokenHttpClientAndReturns401ForInvalidJwt() =
+        runTest {
+            val rsaPrivateKey = checkNotNull(getDefaultAlgorithms().getValue("RS256").fromJwk(TEST_RSA_PRIV_JWK_JSON))
+            val jwk = PyJson.loads(TEST_RSA_PUB_JWK_JSON)
+            val tenantId = "tenant-fn-1"
+            val appId = "app-fn-1"
+
+            val jwksTransport =
+                MockTransport { req: Request ->
+                    if (req.url.path.endsWith("/keys") || req.url.path.endsWith("/jwks")) {
+                        Response(200, json = mapOf("keys" to listOf(jwk)), request = req)
+                    } else {
+                        Response(404, request = req)
+                    }
+                }
+
+            val adapter = FastAPIAdapter()
+            val app =
+                App(
+                    clientId = appId,
+                    clientSecret = "secret-fn",
+                    tenantId = tenantId,
+                    httpServerAdapter = adapter,
+                    tokenHttpClient = AsyncClient(transport = jwksTransport),
+                )
+
+            app.func("echo-user") { ctx ->
+                mapOf(
+                    "userId" to ctx.userId,
+                    "tenantId" to ctx.tenantId,
+                    "data" to ctx.data,
+                )
+            }
+            app.initialize()
+
+            // 1. Malformed JWT must return 401 (never 500)
+            val malformedResp =
+                adapter.dispatch(
+                    "POST",
+                    "/api/functions/echo-user",
+                    mapOf(
+                        "headers" to
+                            mapOf(
+                                "Authorization" to "Bearer not-a-valid-jwt",
+                                "X-Teams-App-Session-Id" to "sess-1",
+                                "X-Teams-Page-Id" to "page-1",
+                            ),
+                        "body" to mapOf("hello" to "world"),
+                    ),
+                )
+            assertEquals(401, malformedResp["status"])
+
+            // 2. Valid RS256 Entra JWT with lowercase header name succeeds via tokenHttpClient
+            val now = PyTime.time().toLong()
+            val validEntraJwt =
+                encode(
+                    payload =
+                        mapOf(
+                            "iss" to "https://login.microsoftonline.com/$tenantId/v2.0",
+                            "aud" to appId,
+                            "oid" to "oid-99",
+                            "tid" to tenantId,
+                            "name" to "Alice",
+                            "iat" to (now - 10L),
+                            "nbf" to (now - 10L),
+                            "exp" to (now + 3600L),
+                        ),
+                    key = rsaPrivateKey,
+                    algorithm = "RS256",
+                    headers = mapOf("kid" to TEST_RSA_KID),
+                )
+            val okResp =
+                adapter.dispatch(
+                    "POST",
+                    "/api/functions/echo-user",
+                    mapOf(
+                        "headers" to
+                            mapOf(
+                                "authorization" to "Bearer $validEntraJwt",
+                                "x-teams-app-session-id" to "sess-1",
+                                "x-teams-page-id" to "page-1",
+                            ),
+                        "body" to mapOf("hello" to "world"),
+                    ),
+                )
+            assertEquals(200, okResp["status"])
+            @Suppress("UNCHECKED_CAST")
+            val body = okResp["body"] as? Map<String, Any?>
+            assertNotNull(body)
+            assertEquals("oid-99", body["userId"])
+            assertEquals(tenantId, body["tenantId"])
+        }
+
+    @Test
+    fun testCoreActivityServiceUrlAliasAndReplyFrameEpochMsRoundTrip() {
+        val core =
+            CoreActivity.modelValidate(
+                mapOf(
+                    "type" to "message",
+                    "id" to "act-1",
+                    "serviceUrl" to "https://smba.trafficmanager.net/teams/",
+                ),
+            )
+        assertEquals("https://smba.trafficmanager.net/teams/", core.serviceUrl)
+        val dumpedCamel = core.modelDump(byAlias = true, excludeNone = true)
+        assertEquals("https://smba.trafficmanager.net/teams/", dumpedCamel["serviceUrl"])
+        val dumpedSnake = core.modelDump(byAlias = false, excludeNone = true)
+        assertEquals("https://smba.trafficmanager.net/teams/", dumpedSnake["service_url"])
+
+        val epochMs = 1_796_960_000_123L
+        val built =
+            buildReplyFrame(
+                envelope = SocketActivityEnvelope(envelopeId = "env-ms"),
+                botKey = "bot-ms",
+                status = 200,
+                receivedAt = epochMs,
+            )
+        assertEquals(epochMs, built.recvAt)
+        assertTrue((built.ts ?: 0L) > Int.MAX_VALUE.toLong())
+
+        val serialized = built.modelDump(byAlias = true, excludeNone = true)
+        val restored = ReplyFrame.modelValidate(serialized)
+        assertEquals("env-ms", restored.envelopeId)
+        assertEquals("bot-ms", restored.botKey)
+        assertEquals(epochMs, restored.recvAt)
+        assertEquals(built.ts, restored.ts)
+    }
 }

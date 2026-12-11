@@ -168,7 +168,7 @@ struct MsteamsAppsExportTests {
             botKey: "bot-1",
             status: Int32(200),
             body: nil,
-            receivedAt: Int32(100)
+            receivedAt: Int64(100)
         )
         #expect(reply.status == 200)
         #expect(reply.botKey == "bot-1")
@@ -430,7 +430,7 @@ final class MsteamsAppsExportTests: XCTestCase {
             botKey: "bot-1",
             status: Int32(200),
             body: nil,
-            receivedAt: Int32(100)
+            receivedAt: Int64(100)
         )
         XCTAssertEqual(reply.status, 200)
         XCTAssertEqual(reply.botKey, "bot-1")

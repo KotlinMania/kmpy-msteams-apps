@@ -241,6 +241,23 @@ data class SocketActivityEnvelope(
     }
 }
 
+private fun parseOptionalEpochMs(
+    raw: Any?,
+    field: String,
+): Long? =
+    when (raw) {
+        null -> null
+        is Long -> raw
+        is Number -> {
+            val asDouble = raw.toDouble()
+            if (!asDouble.isFinite() || asDouble != asDouble.toLong().toDouble()) {
+                throw PyValidationException("Field '$field' expected Long, got $raw")
+            }
+            asDouble.toLong()
+        }
+        else -> throw PyValidationException("Field '$field' expected Long, got ${raw::class.simpleName}")
+    }
+
 /**
  * What the handler returns for an envelope. Carries the invoke status and body for an
  * invoke, or a bare status-200 acknowledgement for a one-way activity.
@@ -256,11 +273,11 @@ data class ReplyFrame(
     /**
      * When the reply was produced (epoch ms), for latency telemetry.
      */
-    val ts: Int? = null,
+    val ts: Long? = null,
     /**
      * When the envelope was received (epoch ms), echoed for telemetry.
      */
-    val recvAt: Int? = null,
+    val recvAt: Long? = null,
 ) : PyModelDumpable {
     override fun modelDump(byAlias: Boolean, excludeNone: Boolean): Map<String, Any?> {
         val result = LinkedHashMap<String, Any?>()
@@ -281,18 +298,18 @@ data class ReplyFrame(
                 throw PyValidationException("Missing required field: status")
             }
             val field0 = pyRequireInt(raw0, "status")
-            val (has1, raw1) = pyLookupField(data, "protocol_version", "protocol_version")
+            val (has1, raw1) = pyLookupField(data, "protocol_version", "protocolVersion")
             val field1 = if (has1) pyRequireInt(raw1, "protocol_version") else SOCKET_MODE_PROTOCOL_VERSION
-            val (has2, raw2) = pyLookupField(data, "envelope_id", "envelope_id")
+            val (has2, raw2) = pyLookupField(data, "envelope_id", "envelopeId")
             val field2 = if (has2) pyOptionalString(raw2, "envelope_id") else null
-            val (has3, raw3) = pyLookupField(data, "bot_key", "bot_key")
+            val (has3, raw3) = pyLookupField(data, "bot_key", "botKey")
             val field3 = if (has3) pyOptionalString(raw3, "bot_key") else null
             val (has4, raw4) = pyLookupField(data, "body")
             val field4 = if (has4) raw4 else null
             val (has5, raw5) = pyLookupField(data, "ts")
-            val field5 = if (has5) pyOptionalInt(raw5, "ts") else null
-            val (has6, raw6) = pyLookupField(data, "recv_at", "recv_at")
-            val field6 = if (has6) pyOptionalInt(raw6, "recv_at") else null
+            val field5 = if (has5) parseOptionalEpochMs(raw5, "ts") else null
+            val (has6, raw6) = pyLookupField(data, "recv_at", "recvAt")
+            val field6 = if (has6) parseOptionalEpochMs(raw6, "recv_at") else null
             return ReplyFrame(status = field0, protocolVersion = field1, envelopeId = field2, botKey = field3, body = field4, ts = field5, recvAt = field6)
         }
     }

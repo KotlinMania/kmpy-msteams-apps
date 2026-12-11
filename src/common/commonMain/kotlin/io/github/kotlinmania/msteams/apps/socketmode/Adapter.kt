@@ -151,7 +151,7 @@ open class SocketModeAdapter(
     }
 
     suspend fun handleEnvelope(envelope: SocketActivityEnvelope): ReplyFrame? {
-        val receivedAt = (PyTime.time() * 1000.0).toInt()
+        val receivedAt = (PyTime.time() * 1000.0).toLong()
 
         val declared = (envelope.protocolVersion as? Number)?.toInt()
         if (declared != null && declared > SOCKET_MODE_PROTOCOL_VERSION) {

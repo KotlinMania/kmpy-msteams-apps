@@ -7,6 +7,7 @@ package io.github.kotlinmania.msteams.apps.auth
 import io.github.kotlinmania.kmpy.lang.PyLogger
 import io.github.kotlinmania.kmpy.lang.PyLogging
 import io.github.kotlinmania.msteams.apps.contexts.ClientContext
+import io.github.kotlinmania.pyjwt.PyJWTError
 
 private val remoteFunctionLogger: PyLogger = PyLogging.getLogger("apps.auth.remote_function_jwt_middleware")
 
@@ -30,7 +31,12 @@ suspend fun validateRemoteFunctionRequest(
     headers: Map<String, String>,
     entraTokenValidator: TokenValidator?,
 ): Pair<ClientContext?, String?> {
-    fun headerValue(name: String): String = headers[name] ?: headers[name.lowercase()].orEmpty()
+    fun headerValue(name: String): String =
+        (
+            headers[name]
+                ?: headers[name.lowercase()]
+                ?: headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+        ).orEmpty()
 
     val authorization = headerValue("Authorization")
     val parts = authorization.split(' ')
@@ -53,7 +59,16 @@ suspend fun validateRemoteFunctionRequest(
         return null to "Token validator not configured"
     }
 
-    val tokenPayload = entraTokenValidator.validateToken(authToken)
+    val tokenPayload =
+        try {
+            entraTokenValidator.validateToken(authToken)
+        } catch (e: PyJWTError) {
+            remoteFunctionLogger.warning("Remote function JWT validation failed: ${e.message}")
+            return null to (e.message ?: "Invalid token")
+        } catch (e: IllegalArgumentException) {
+            remoteFunctionLogger.warning("Remote function JWT validation failed: ${e.message}")
+            return null to (e.message ?: "Invalid token")
+        }
     val oid = tokenPayload["oid"] as? String
     val tid = tokenPayload["tid"] as? String
     val name = tokenPayload["name"] as? String

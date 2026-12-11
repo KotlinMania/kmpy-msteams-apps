@@ -251,6 +251,7 @@ open class App(
                     tenantId = credTenantId,
                     applicationIdUri = this.options.applicationIdUri,
                     cloud = cloud,
+                    httpClient = tokenHttpClient,
                 )
             } else {
                 null

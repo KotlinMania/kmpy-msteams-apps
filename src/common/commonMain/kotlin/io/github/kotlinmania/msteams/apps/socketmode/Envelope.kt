@@ -98,7 +98,13 @@ fun isInvokeEnvelope(envelope: SocketActivityEnvelope): Boolean {
 /**
  * Build the reply for an envelope, stamping the timestamps used for latency telemetry.
  */
-fun buildReplyFrame(envelope: SocketActivityEnvelope, botKey: String?, status: Int = 200, body: Any? = null, receivedAt: Int? = null): ReplyFrame {
-    val now: Int = (PyTime.time() * 1000).toInt()
+fun buildReplyFrame(
+    envelope: SocketActivityEnvelope,
+    botKey: String?,
+    status: Int = 200,
+    body: Any? = null,
+    receivedAt: Long? = null,
+): ReplyFrame {
+    val now: Long = (PyTime.time() * 1000.0).toLong()
     return ReplyFrame(envelopeId = envelope.envelopeId, botKey = botKey, status = status, body = body, recvAt = (receivedAt ?: now), ts = now)
 }

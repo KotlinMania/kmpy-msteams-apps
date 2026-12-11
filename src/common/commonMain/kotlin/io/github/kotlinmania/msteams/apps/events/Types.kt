@@ -12,6 +12,7 @@ import io.github.kotlinmania.msteams.api.models.Activity
 import io.github.kotlinmania.msteams.api.models.InvokeResponse
 import io.github.kotlinmania.msteams.api.models.conversation.ConversationReference
 import io.github.kotlinmania.msteams.api.models.token.TokenResponse
+import io.github.kotlinmania.msteams.apps.routing.ActivityContext
 import io.github.kotlinmania.pydantic.PyModelDumpable
 import io.github.kotlinmania.pydantic.pyLookupField
 import io.github.kotlinmania.pydantic.pyOptionalString
@@ -59,7 +60,7 @@ data class CoreActivity(
 
     override fun modelDump(byAlias: Boolean, excludeNone: Boolean): Map<String, Any?> {
         val result = LinkedHashMap<String, Any?>()
-        pyPutDump(result, "service_url", serviceUrl, byAlias, excludeNone)
+        pyPutDump(result, if (byAlias) "serviceUrl" else "service_url", serviceUrl, byAlias, excludeNone)
         pyPutDump(result, "id", id, byAlias, excludeNone)
         pyPutDump(result, "type", type, byAlias, excludeNone)
         for ((extraKey, extraVal) in modelExtra) {
@@ -70,13 +71,13 @@ data class CoreActivity(
 
     companion object {
         fun modelValidate(data: Map<String, Any?>): CoreActivity {
-            val (has0, raw0) = pyLookupField(data, "service_url", "service_url")
+            val (has0, raw0) = pyLookupField(data, "service_url", "serviceUrl")
             val field0 = if (has0) pyOptionalString(raw0, "service_url") else null
             val (has1, raw1) = pyLookupField(data, "id")
             val field1 = if (has1) pyOptionalString(raw1, "id") else null
             val (has2, raw2) = pyLookupField(data, "type")
             val field2 = if (has2) pyOptionalString(raw2, "type") else null
-            val knownKeys = setOf("service_url", "id", "type")
+            val knownKeys = setOf("service_url", "serviceUrl", "id", "type")
             val extra = LinkedHashMap<String, Any?>()
             for ((k, v) in data) {
                 if (k !in knownKeys) {
@@ -165,13 +166,13 @@ open class StopEvent {
 }
 
 data class SignInEvent(
-    var activityCtx: Any,
+    var activityCtx: ActivityContext<Activity>,
     var tokenResponse: TokenResponse,
     var connectionName: String? = null,
 )
 
 data class SignInFailureEvent(
-    var activityCtx: Any,
+    var activityCtx: ActivityContext<Activity>,
     var connectionName: String? = null,
     var code: String? = null,
     var message: String? = null,

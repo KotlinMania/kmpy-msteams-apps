@@ -153,6 +153,7 @@ class HttpStream(
                 )
             val typing =
                 TypingActivityInput(
+                    id = streamId,
                     text = if (isInformative) lastUpdateText else accumulatedText,
                     textFormat = if (isInformative) lastUpdateTextFormat else accumulatedTextFormat,
                     entities = listOf(streamEntity),
@@ -225,27 +226,83 @@ class HttpStream(
         backingSequence = 0
     }
 
-    private suspend fun sendStreamActivity(activity: ActivityParams): SentActivity {
-        val replyChain = options?.replyChain
-        val targetRef =
-            if (replyChain != null && streamId == null) {
-                ConversationReference.modelValidate(
-                    ref.modelDump(byAlias = false) +
-                        ("conversation" to (ref.conversation.modelDump(byAlias = false) + ("id" to replyChain.chatOrChannelId))),
-                )
-            } else {
-                ref
+    private suspend fun createInReplyChain(
+        scopedApi: ApiClient,
+        replyChain: StreamReplyChain,
+        activity: ActivityParams,
+    ): SentActivity {
+        try {
+            return SentActivity.merge(
+                activity,
+                scopedApi.conversations.createReplyChainActivity(
+                    replyChain.chatOrChannelId,
+                    replyChain.replyChainId,
+                    activity,
+                ),
+            )
+        } catch (error: HTTPStatusError) {
+            val replyChainId = replyChain.replyChainId
+            val isChannelPlainNumeric =
+                ref.conversation.conversationType == "channel" &&
+                    replyChainId.isNotEmpty() &&
+                    replyChainId.all { it in '0'..'9' } &&
+                    replyChainId.any { it != '0' }
+            if (error.response.statusCode != 404 || !isChannelPlainNumeric) {
+                throw error
             }
-        val targetReplyChainId = if (replyChain != null && streamId == null) replyChain.replyChainId else null
+            return SentActivity.merge(
+                activity,
+                scopedApi.conversations.createActivity(ref.conversation.id, activity),
+            )
+        }
+    }
+
+    private suspend fun sendStreamActivity(activity: ActivityParams): SentActivity {
+        activity.from = ref.bot
+        activity.conversation = ref.conversation
+        if (activity.replyToId == null) {
+            activity.replyToId = ref.activityId
+        }
+        val scopedApi =
+            if (ref.serviceUrl.trimEnd { it == '/' } == client.serviceUrl) {
+                client
+            } else {
+                client.clone(serviceUrl = ref.serviceUrl)
+            }
+        val replyChain = options?.replyChain
+        val hasStreamInfo = activity.entities.orEmpty().any { it.type == "streaminfo" }
         return try {
             retry(
                 factory = {
-                    sendOrUpdateActivity(
-                        api = client,
-                        activity = activity,
-                        ref = targetRef,
-                        replyChainId = targetReplyChainId,
-                    )
+                    val sent: SentActivity =
+                        when {
+                            !activity.id.isNullOrEmpty() && !hasStreamInfo ->
+                                SentActivity.merge(
+                                    activity,
+                                    scopedApi.conversations.updateActivity(
+                                        ref.conversation.id,
+                                        checkNotNull(activity.id),
+                                        activity,
+                                    ),
+                                )
+                            replyChain != null && activity.id.isNullOrEmpty() ->
+                                createInReplyChain(scopedApi, replyChain, activity)
+                            else ->
+                                SentActivity.merge(
+                                    activity,
+                                    scopedApi.conversations.createActivity(ref.conversation.id, activity),
+                                )
+                        }
+                    val preservedId = activity.id
+                    if (!preservedId.isNullOrEmpty() && sent.id != preservedId) {
+                        SentActivity(id = preservedId, activityParams = sent.activityParams).also { wrapped ->
+                            if (sent.modelExtra.isNotEmpty()) {
+                                wrapped.putModelExtra(sent.modelExtra)
+                            }
+                        }
+                    } else {
+                        sent
+                    }
                 },
                 options = RetryOptions(maxAttempts = 3, delay = 0.2),
             )
